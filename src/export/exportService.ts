@@ -90,17 +90,30 @@ export function exportElementsToSvg(
         `<path d="${d}" fill="${escapeXml(el.style.strokeColor)}" fill-opacity="${el.style.opacity}" />`,
       );
     } else if (el.type === 'text') {
+      const { x, y, width, height, rotation } = el.transform;
+      const rotAttr = rotation
+        ? ` transform="rotate(${rotation} ${x + width / 2} ${y + height / 2})"`
+        : '';
+      if (rotAttr) parts.push(`<g${rotAttr}>`);
+      if (el.style.fillColor && el.style.fillColor !== 'transparent') {
+        parts.push(
+          `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="4" fill="${escapeXml(el.style.fillColor)}" opacity="${el.style.opacity}" />`,
+        );
+      }
       const lines = el.content.split('\n');
       const lineStep = el.fontSize * el.lineHeight;
       const tspans = lines
         .map(
           (line, idx) =>
-            `<tspan x="${el.transform.x}" dy="${idx === 0 ? el.fontSize : lineStep}">${escapeXml(line)}</tspan>`,
+            `<tspan x="${x}" dy="${idx === 0 ? el.fontSize : lineStep}">${escapeXml(line)}</tspan>`,
         )
         .join('');
+      const fontStyleAttr = el.italic ? ' font-style="italic"' : '';
+      const decoAttr = el.underline ? ' text-decoration="underline"' : '';
       parts.push(
-        `<text x="${el.transform.x}" y="${el.transform.y}" fill="${escapeXml(el.style.strokeColor)}" font-size="${el.fontSize}" font-weight="${el.fontWeight}" font-family="${escapeXml(el.fontFamily)}" opacity="${el.style.opacity}">${tspans}</text>`,
+        `<text x="${x}" y="${y}" fill="${escapeXml(el.style.strokeColor)}" font-size="${el.fontSize}" font-weight="${el.fontWeight}"${fontStyleAttr}${decoAttr} font-family="${escapeXml(el.fontFamily)}" opacity="${el.style.opacity}">${tspans}</text>`,
       );
+      if (rotAttr) parts.push('</g>');
     } else if (el.type === 'shape') {
       const { x, y, width, height, rotation } = el.transform;
       const fill = el.style.fillColor || 'none';

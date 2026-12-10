@@ -126,6 +126,15 @@ interface CanvasEditorState {
   favoriteColors: string[];
   favoriteIconIds: string[];
 
+  // Default text formatting preferences (applied to new text & synced when formatting active/selected text)
+  textFontFamily: string;
+  textFontSize: number;
+  textFontWeight: number;
+  textItalic: boolean;
+  textUnderline: boolean;
+  textAlign: 'left' | 'center' | 'right';
+  textHighlightColor: string;
+
   // Eraser & input
   eraserMode: EraserMode;
   eraserRadius: number;
@@ -228,8 +237,23 @@ interface CanvasEditorState {
 
   // Element operations
   commitStroke: (points: StrokePoint[], usedPressure: boolean) => void;
-  addTextAt: (x: number, y: number, initialText?: string) => string | null;
+  addTextAt: (
+    x: number,
+    y: number,
+    initialText?: string,
+    options?: { openEditor?: boolean },
+  ) => string | null;
   updateTextContent: (elementId: string, content: string) => void;
+  updateTextFormatting: (patch: {
+    fontFamily?: string;
+    fontSize?: number;
+    fontWeight?: number;
+    italic?: boolean;
+    underline?: boolean;
+    align?: 'left' | 'center' | 'right';
+    color?: string;
+    backgroundColor?: string;
+  }) => void;
   discardEmptyText: (elementId: string) => void;
   resizeElement: (
     elementId: string,
@@ -462,6 +486,14 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   recentColors: DEFAULT_INK_SWATCHES.map((s) => s.color),
   favoriteColors: ['#f8fafc', '#ef4444', '#84cc16', '#facc15', '#ec4899'],
   favoriteIconIds: ['eng-api-gateway', 'eng-postgres-db', 'eng-redis-cache'],
+
+  textFontFamily: 'Inter, system-ui, sans-serif',
+  textFontSize: 18,
+  textFontWeight: 500,
+  textItalic: false,
+  textUnderline: false,
+  textAlign: 'left',
+  textHighlightColor: 'transparent',
 
   eraserMode: 'partial',
   eraserRadius: 14,
@@ -994,12 +1026,32 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     );
   },
 
-  addTextAt: (x, y, initialText = 'Type note...') => {
-    const { file, activePageId, elements, inkColor } = get();
+  addTextAt: (x, y, initialText = 'Type note...', options) => {
+    const {
+      file,
+      activePageId,
+      elements,
+      inkColor,
+      textFontFamily,
+      textFontSize,
+      textFontWeight,
+      textItalic,
+      textUnderline,
+      textAlign,
+      textHighlightColor,
+    } = get();
     if (!file || !activePageId) return null;
     const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
     const now = Date.now();
     const id = createId();
+    const lines = initialText.split('\n');
+    const longestLine = Math.max(...lines.map((l) => l.length), 12);
+    const estimatedWidth = initialText
+      ? Math.max(240, Math.min(680, Math.round(longestLine * textFontSize * 0.6 + 28)))
+      : 240;
+    const estimatedHeight = initialText
+      ? Math.max(42, Math.round(lines.length * textFontSize * 1.4 + 20))
+      : 42;
     const textEl: TextElement = {
       id,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1011,13 +1063,28 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       locked: false,
       visible: true,
       content: initialText,
-      fontFamily: 'Inter, system-ui, sans-serif',
-      fontSize: 18,
-      fontWeight: 500,
-      align: 'left',
+      fontFamily: textFontFamily,
+      fontSize: textFontSize,
+      fontWeight: textFontWeight,
+      italic: textItalic,
+      underline: textUnderline,
+      align: textAlign,
       lineHeight: 1.4,
-      transform: { x, y, width: 240, height: 42, rotation: 0, scaleX: 1, scaleY: 1 },
-      style: { strokeColor: inkColor, fillColor: 'transparent', strokeWidth: 0, opacity: 1 },
+      transform: {
+        x,
+        y,
+        width: estimatedWidth,
+        height: estimatedHeight,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+      },
+      style: {
+        strokeColor: inkColor,
+        fillColor: textHighlightColor,
+        strokeWidth: 0,
+        opacity: 1,
+      },
       createdAt: now,
       updatedAt: now,
     };
@@ -1026,8 +1093,83 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       get,
       set,
     );
-    set({ selectedIds: [id], editingTextId: id, activeTool: 'select' });
+    const openEditor = options?.openEditor !== false;
+    set({
+      selectedIds: [id],
+      editingTextId: openEditor ? id : null,
+      activeTool: 'select',
+    });
     return id;
+  },
+
+  updateTextFormatting: (patch) => {
+    const { activePageId, elements, selectedIds, editingTextId } = get();
+    const prefUpdate: Partial<CanvasEditorState> = {};
+    if (patch.fontFamily !== undefined) prefUpdate.textFontFamily = patch.fontFamily;
+    if (patch.fontSize !== undefined) {
+      prefUpdate.textFontSize = Math.max(8, Math.min(144, Math.round(patch.fontSize)));
+    }
+    if (patch.fontWeight !== undefined) prefUpdate.textFontWeight = patch.fontWeight;
+    if (patch.italic !== undefined) prefUpdate.textItalic = patch.italic;
+    if (patch.underline !== undefined) prefUpdate.textUnderline = patch.underline;
+    if (patch.align !== undefined) prefUpdate.textAlign = patch.align;
+    if (patch.backgroundColor !== undefined) prefUpdate.textHighlightColor = patch.backgroundColor;
+    if (patch.color !== undefined) prefUpdate.inkColor = patch.color;
+    set(prefUpdate);
+
+    if (!activePageId) return;
+    const targetIds = new Set<string>(selectedIds);
+    if (editingTextId) targetIds.add(editingTextId);
+    const before = elements.filter(
+      (el): el is TextElement =>
+        el.type === 'text' && el.pageId === activePageId && !el.locked && targetIds.has(el.id),
+    );
+    if (before.length === 0) return;
+
+    const now = Date.now();
+    const after: TextElement[] = before.map((el) => {
+      const nextFontSize =
+        patch.fontSize !== undefined
+          ? Math.max(8, Math.min(144, Math.round(patch.fontSize)))
+          : el.fontSize;
+      const lines = el.content.split('\n');
+      const minHeight = Math.max(
+        36,
+        Math.round(lines.length * nextFontSize * el.lineHeight + 20),
+      );
+      const nextHeight =
+        patch.fontSize !== undefined
+          ? Math.max(minHeight, Math.round(el.transform.height * (nextFontSize / el.fontSize)))
+          : el.transform.height;
+      return {
+        ...el,
+        fontFamily: patch.fontFamily ?? el.fontFamily,
+        fontSize: nextFontSize,
+        fontWeight: patch.fontWeight ?? el.fontWeight,
+        italic: patch.italic !== undefined ? patch.italic : el.italic,
+        underline: patch.underline !== undefined ? patch.underline : el.underline,
+        align: patch.align ?? el.align,
+        transform: { ...el.transform, height: nextHeight },
+        style: {
+          ...el.style,
+          strokeColor: patch.color ?? el.style.strokeColor,
+          fillColor: patch.backgroundColor ?? el.style.fillColor,
+        },
+        updatedAt: now,
+      };
+    });
+
+    executeSceneCommand(
+      createReplaceElementsCommand(
+        createId(),
+        activePageId,
+        before,
+        after,
+        'Format text',
+      ),
+      get,
+      set,
+    );
   },
 
   updateTextContent: (elementId, content) => {

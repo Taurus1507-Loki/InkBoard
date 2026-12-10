@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  Bold,
   BoxSelect,
   Check,
   Code2,
@@ -16,6 +20,7 @@ import {
   History,
   Home,
   Image as ImageIcon,
+  Italic,
   Keyboard,
   Lock,
   Maximize2,
@@ -25,6 +30,7 @@ import {
   PanelLeft,
   PanelRight,
   PenTool,
+  Pencil,
   Plus,
   Presentation,
   Radio,
@@ -36,6 +42,7 @@ import {
   Star,
   Sun,
   Trash2,
+  Underline,
   Undo2,
   Unlock,
   Video,
@@ -48,10 +55,12 @@ import {
   getElementBBox,
   getStrokeSvgPath,
   isCanvasLight,
+  resolveAdaptiveColor,
+  screenToWorld,
   unionBoxes,
   zoomToPoint,
 } from '@/core/geometry';
-import type { InkToolPreset, RevisionRecord, StrokePoint } from '@/core/model';
+import type { InkToolPreset, RevisionRecord, StrokePoint, TextElement } from '@/core/model';
 import {
   createFileRevision,
   listFileRevisions,
@@ -88,6 +97,23 @@ const THICKNESS_DOTS = [
   { label: 'Fine', size: 2.5 },
   { label: 'Medium', size: 5 },
   { label: 'Bold', size: 10 },
+];
+
+const TEXT_FONT_OPTIONS = [
+  { label: 'Sans', value: 'Inter, system-ui, sans-serif' },
+  { label: 'Serif', value: 'Georgia, Cambria, serif' },
+  { label: 'Mono', value: '"JetBrains Mono", Consolas, monospace' },
+  { label: 'Hand', value: '"Segoe Print", "Comic Sans MS", cursive' },
+];
+
+const TEXT_SIZE_OPTIONS = [12, 14, 16, 18, 22, 28, 36, 48, 64];
+
+const TEXT_HIGHLIGHT_OPTIONS = [
+  { label: 'No highlight', value: 'transparent' },
+  { label: 'Yellow highlight', value: 'rgba(250, 204, 21, 0.28)' },
+  { label: 'Blue highlight', value: 'rgba(59, 130, 246, 0.25)' },
+  { label: 'Green highlight', value: 'rgba(132, 204, 22, 0.25)' },
+  { label: 'Pink highlight', value: 'rgba(236, 72, 153, 0.25)' },
 ];
 
 export function EditorWorkspace() {
@@ -137,6 +163,14 @@ export function EditorWorkspace() {
   const splitRatio = useCanvasStore((s) => s.splitRatio);
   const codeModalOpen = useCanvasStore((s) => s.codeModalOpen);
   const editingCodeDiagramId = useCanvasStore((s) => s.editingCodeDiagramId);
+  const editingTextId = useCanvasStore((s) => s.editingTextId);
+  const textFontFamily = useCanvasStore((s) => s.textFontFamily);
+  const textFontSize = useCanvasStore((s) => s.textFontSize);
+  const textFontWeight = useCanvasStore((s) => s.textFontWeight);
+  const textItalic = useCanvasStore((s) => s.textItalic);
+  const textUnderline = useCanvasStore((s) => s.textUnderline);
+  const textAlign = useCanvasStore((s) => s.textAlign);
+  const textHighlightColor = useCanvasStore((s) => s.textHighlightColor);
   const showMinimap = useCanvasStore((s) => s.showMinimap);
   const presentationMode = useCanvasStore((s) => s.presentationMode);
   const spotlightEnabled = useCanvasStore((s) => s.spotlightEnabled);
@@ -178,6 +212,9 @@ export function EditorWorkspace() {
   const setSpotlightEnabled = useCanvasStore((s) => s.setSpotlightEnabled);
   const setCamera = useCanvasStore((s) => s.setCamera);
   const setActivePage = useCanvasStore((s) => s.setActivePage);
+  const addTextAt = useCanvasStore((s) => s.addTextAt);
+  const updateTextFormatting = useCanvasStore((s) => s.updateTextFormatting);
+  const setEditingTextId = useCanvasStore((s) => s.setEditingTextId);
   const addImageFile = useCanvasStore((s) => s.addImageFile);
   const importPdfFile = useCanvasStore((s) => s.importPdfFile);
   const undo = useCanvasStore((s) => s.undo);
@@ -274,8 +311,11 @@ export function EditorWorkspace() {
         return;
       }
       if (mod && e.key.toLowerCase() === 'v') {
-        e.preventDefault();
-        pasteClipboard();
+        // If internal canvas clipboard has copied elements, paste those; otherwise let OS clipboard paste event fire!
+        if (useCanvasStore.getState().clipboard.length > 0) {
+          e.preventDefault();
+          pasteClipboard();
+        }
         return;
       }
       if (mod && e.key.toLowerCase() === 'd') {
@@ -364,13 +404,54 @@ export function EditorWorkspace() {
         }
       }
     };
+    const onGlobalPaste = (e: ClipboardEvent) => {
+      if (viewMode === 'document') return;
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
+        return;
+      }
+      const cd = e.clipboardData;
+      if (!cd) return;
+      const surface = document.querySelector('[data-testid="ink-canvas-surface"]');
+      const rect = surface?.getBoundingClientRect();
+      const centerScreen = rect
+        ? { x: rect.width / 2, y: rect.height / 2 }
+        : { x: window.innerWidth / 2, y: (window.innerHeight - 96) / 2 };
+      const worldCenter = screenToWorld(centerScreen, useCanvasStore.getState().camera);
+
+      // Check for pasted image first
+      for (const item of Array.from(cd.items)) {
+        if (item.type.startsWith('image/')) {
+          const imgFile = item.getAsFile();
+          if (imgFile) {
+            e.preventDefault();
+            void addImageFile(imgFile, { x: worldCenter.x - 140, y: worldCenter.y - 100 });
+            return;
+          }
+        }
+      }
+
+      // Otherwise paste plain text onto the canvas and select it so text formatting controls appear immediately
+      const pastedText = cd.getData('text/plain');
+      if (pastedText && pastedText.trim().length > 0) {
+        e.preventDefault();
+        addTextAt(worldCenter.x - 180, worldCenter.y - 60, pastedText, { openEditor: false });
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('wheel', onGlobalWheel, { passive: false });
+    window.addEventListener('paste', onGlobalPaste);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('wheel', onGlobalWheel);
+      window.removeEventListener('paste', onGlobalPaste);
     };
   }, [
+    addImageFile,
+    addTextAt,
     copySelected,
     deleteSelected,
     duplicateSelected,
@@ -412,6 +493,34 @@ export function EditorWorkspace() {
   }, [pageElements, selectedIds]);
 
   const isSelectedLocked = selectedElements.some((el) => el.locked);
+
+  const activeTextTarget = useMemo<TextElement | null>(() => {
+    if (editingTextId) {
+      const found = pageElements.find(
+        (el): el is TextElement => el.id === editingTextId && el.type === 'text',
+      );
+      if (found) return found;
+    }
+    const selText = selectedElements.find((el): el is TextElement => el.type === 'text');
+    return selText ?? null;
+  }, [editingTextId, pageElements, selectedElements]);
+
+  const showTextBar =
+    !presentationMode &&
+    viewMode !== 'document' &&
+    (activeTool === 'text' || Boolean(activeTextTarget));
+
+  const currentTextFont = activeTextTarget?.fontFamily ?? textFontFamily;
+  const currentTextSize = activeTextTarget?.fontSize ?? textFontSize;
+  const currentTextBold = (activeTextTarget?.fontWeight ?? textFontWeight) >= 600;
+  const currentTextItalic = activeTextTarget?.italic ?? textItalic;
+  const currentTextUnderline = activeTextTarget?.underline ?? textUnderline;
+  const currentTextAlign = activeTextTarget?.align ?? textAlign;
+  const currentTextColor = resolveAdaptiveColor(
+    activeTextTarget?.style.strokeColor ?? inkColor,
+    lightCanvas,
+  );
+  const currentTextHighlight = activeTextTarget?.style.fillColor ?? textHighlightColor;
 
   const previewSvgPath = useMemo(() => {
     const cfg = INK_PRESETS[inkPreset];
@@ -1253,11 +1362,317 @@ export function EditorWorkspace() {
             </div>
           )}
 
-          {/* Compact Color Picker Pill while drawing Text or Figures (Black/White, Red, Green, Yellow, Pink, Amber) */}
+          {/* Word-Style Text Formatting Bar (when Text tool is active, editing text, or text is selected/pasted) */}
+          {showTextBar && (
+            <div
+              data-testid="text-formatting-bar"
+              role="region"
+              aria-label="Text formatting controls"
+              onMouseDown={(e) => {
+                // Keep inline textarea focus when clicking toolbar buttons (allow native <select>/<input>)
+                const tag = (e.target as HTMLElement).tagName;
+                if (tag !== 'SELECT' && tag !== 'OPTION' && tag !== 'INPUT') {
+                  e.preventDefault();
+                }
+              }}
+              className="pointer-events-auto absolute left-1/2 top-3 z-30 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center gap-1.5 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-float)]"
+            >
+              {/* Font family */}
+              <select
+                aria-label="Font family"
+                title="Font family"
+                value={
+                  TEXT_FONT_OPTIONS.some((o) => o.value === currentTextFont)
+                    ? currentTextFont
+                    : TEXT_FONT_OPTIONS[0]!.value
+                }
+                onChange={(e) => {
+                  updateTextFormatting({ fontFamily: e.target.value });
+                  if (editingTextId) {
+                    requestAnimationFrame(() => {
+                      (document.querySelector('[data-testid="canvas-text-editor"]') as HTMLTextAreaElement | null)?.focus();
+                    });
+                  }
+                }}
+                className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+              >
+                {TEXT_FONT_OPTIONS.map((opt) => (
+                  <option key={opt.label} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              {/* Font size stepper + selector */}
+              <div className="flex items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-0.5">
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ fontSize: Math.max(8, currentTextSize - 2) })}
+                  aria-label="Decrease text size"
+                  title="Decrease text size"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <Minus className="h-3 w-3" />
+                </button>
+                <select
+                  aria-label="Text size"
+                  title="Text size"
+                  value={
+                    TEXT_SIZE_OPTIONS.includes(currentTextSize)
+                      ? String(currentTextSize)
+                      : String(currentTextSize)
+                  }
+                  onChange={(e) => {
+                    updateTextFormatting({ fontSize: Number(e.target.value) });
+                    if (editingTextId) {
+                      requestAnimationFrame(() => {
+                        (document.querySelector('[data-testid="canvas-text-editor"]') as HTMLTextAreaElement | null)?.focus();
+                      });
+                    }
+                  }}
+                  className="h-6 bg-transparent px-1 font-mono text-xs text-[var(--text-primary)] outline-none"
+                >
+                  {!TEXT_SIZE_OPTIONS.includes(currentTextSize) && (
+                    <option value={String(currentTextSize)}>{currentTextSize}px</option>
+                  )}
+                  {TEXT_SIZE_OPTIONS.map((sz) => (
+                    <option key={sz} value={String(sz)}>
+                      {sz}px
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ fontSize: Math.min(144, currentTextSize + 2) })}
+                  aria-label="Increase text size"
+                  title="Increase text size"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+              </div>
+
+              <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+
+              {/* Bold / Italic / Underline */}
+              <div className="flex items-center gap-0.5" role="group" aria-label="Text style">
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ fontWeight: currentTextBold ? 500 : 700 })}
+                  aria-pressed={currentTextBold}
+                  aria-label="Bold"
+                  title="Bold"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
+                    currentTextBold
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Bold className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ italic: !currentTextItalic })}
+                  aria-pressed={currentTextItalic}
+                  aria-label="Italic"
+                  title="Italic"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
+                    currentTextItalic
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Italic className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ underline: !currentTextUnderline })}
+                  aria-pressed={currentTextUnderline}
+                  aria-label="Underline"
+                  title="Underline"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
+                    currentTextUnderline
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Underline className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+
+              {/* Text Alignment */}
+              <div className="flex items-center gap-0.5" role="group" aria-label="Text alignment">
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ align: 'left' })}
+                  aria-pressed={currentTextAlign === 'left'}
+                  aria-label="Align left"
+                  title="Align left"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
+                    currentTextAlign === 'left'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <AlignLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ align: 'center' })}
+                  aria-pressed={currentTextAlign === 'center'}
+                  aria-label="Align center"
+                  title="Align center"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
+                    currentTextAlign === 'center'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <AlignCenter className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ align: 'right' })}
+                  aria-pressed={currentTextAlign === 'right'}
+                  aria-label="Align right"
+                  title="Align right"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
+                    currentTextAlign === 'right'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <AlignRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+
+              {/* Text Color Swatches + Custom Color Picker */}
+              <div className="flex items-center gap-1" role="group" aria-label="Text color">
+                {paletteSwatches.map((swatch) => {
+                  const active = currentTextColor.toLowerCase() === swatch.color.toLowerCase();
+                  return (
+                    <button
+                      key={`txt-${swatch.ariaName}`}
+                      type="button"
+                      onClick={() => updateTextFormatting({ color: swatch.color })}
+                      aria-label={`Text color ${swatch.name}`}
+                      aria-pressed={active}
+                      title={`Text: ${swatch.name}`}
+                      className={`h-5 w-5 rounded-full border transition-transform ${
+                        active
+                          ? 'scale-110 border-[var(--text-primary)] ring-2 ring-[var(--accent-primary)]'
+                          : 'border-[var(--border-strong)] hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: swatch.color }}
+                    />
+                  );
+                })}
+                <label
+                  title="Custom text color"
+                  className="relative flex h-5 w-5 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[var(--border-strong)]"
+                  style={{
+                    background:
+                      'conic-gradient(from 0deg, #ef4444, #84cc16, #facc15, #ec4899, #3b82f6, #ef4444)',
+                  }}
+                >
+                  <input
+                    type="color"
+                    aria-label="Custom text color picker"
+                    value={currentTextColor}
+                    onChange={(e) => updateTextFormatting({ color: e.target.value })}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </label>
+              </div>
+
+              <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+
+              {/* Text Highlight / Background Fill */}
+              <div className="flex items-center gap-1" role="group" aria-label="Text highlight">
+                {TEXT_HIGHLIGHT_OPTIONS.map((hl) => {
+                  const active = currentTextHighlight === hl.value;
+                  return (
+                    <button
+                      key={hl.label}
+                      type="button"
+                      onClick={() => updateTextFormatting({ backgroundColor: hl.value })}
+                      aria-label={hl.label}
+                      aria-pressed={active}
+                      title={hl.label}
+                      className={`flex h-5 w-5 items-center justify-center rounded border text-[9px] font-bold transition-transform ${
+                        active
+                          ? 'scale-110 border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]'
+                          : 'border-[var(--border-strong)] hover:scale-105'
+                      }`}
+                      style={{
+                        backgroundColor:
+                          hl.value === 'transparent' ? 'transparent' : hl.value,
+                      }}
+                    >
+                      {hl.value === 'transparent' ? '∅' : ''}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Selection actions when text element is selected */}
+              {activeTextTarget && !editingTextId && (
+                <>
+                  <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+                  <button
+                    type="button"
+                    onClick={() => setEditingTextId(activeTextTarget.id)}
+                    aria-label="Edit text content"
+                    title="Edit text"
+                    className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={duplicateSelected}
+                    aria-label="Duplicate selection"
+                    title="Duplicate (Ctrl+D)"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleLockSelected}
+                    aria-label={isSelectedLocked ? 'Unlock selection' : 'Lock selection'}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
+                  >
+                    {isSelectedLocked ? (
+                      <Lock className="h-3.5 w-3.5 text-amber-400" />
+                    ) : (
+                      <Unlock className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deleteSelected}
+                    aria-label="Delete selection"
+                    title="Delete (Del)"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded text-red-400 hover:bg-red-500/15"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Compact Color Picker Pill while drawing Figures (Black/White, Red, Green, Yellow, Pink, Amber) */}
           {!presentationMode &&
+            !showTextBar &&
             selectedIds.length === 0 &&
-            (activeTool === 'text' ||
-              activeTool === 'rect' ||
+            (activeTool === 'rect' ||
               activeTool === 'ellipse' ||
               activeTool === 'diamond' ||
               activeTool === 'triangle' ||
@@ -1312,8 +1727,8 @@ export function EditorWorkspace() {
               </div>
             )}
 
-          {/* Selection Action Bar */}
-          {!presentationMode && selectedIds.length > 0 && (
+          {/* Selection Action Bar (for non-text selections) */}
+          {!presentationMode && !showTextBar && selectedIds.length > 0 && (
             <div
               role="region"
               aria-label="Selection actions"

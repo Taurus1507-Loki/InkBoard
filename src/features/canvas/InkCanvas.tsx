@@ -210,6 +210,11 @@ const TextElementNode = React.memo(function TextElementNode({
   const y = el.transform.y + dy;
   const width = Math.max(40, el.transform.width);
   const height = Math.max(28, el.transform.height);
+  const isBold = el.fontWeight >= 600;
+  const isItalic = Boolean(el.italic);
+  const konvaFontStyle =
+    isBold && isItalic ? 'bold italic' : isBold ? 'bold' : isItalic ? 'italic' : 'normal';
+  const hasHighlight = Boolean(el.style.fillColor && el.style.fillColor !== 'transparent');
 
   return (
     <Group
@@ -220,14 +225,28 @@ const TextElementNode = React.memo(function TextElementNode({
       rotation={el.transform.rotation}
       listening={false}
     >
+      {hasHighlight && (
+        <Rect
+          x={0}
+          y={0}
+          width={width}
+          height={height}
+          fill={el.style.fillColor}
+          cornerRadius={6}
+          opacity={el.style.opacity}
+          listening={false}
+        />
+      )}
       <KonvaText
         x={0}
         y={0}
         width={width}
+        padding={6}
         text={el.content}
         fontFamily={el.fontFamily}
         fontSize={el.fontSize}
-        fontStyle={el.fontWeight >= 600 ? 'bold' : 'normal'}
+        fontStyle={konvaFontStyle}
+        textDecoration={el.underline ? 'underline' : ''}
         lineHeight={el.lineHeight}
         align={el.align}
         fill={effectiveColor}
@@ -1021,10 +1040,15 @@ export function InkCanvas() {
     [pageElements, editingTextId],
   );
 
-  // Sync draft & reliably focus text editor on next animation frame so pointerup never steals focus
+  // Sync draft & reliably focus text editor ONLY when opening/switching text boxes
+  // (never wipe unsaved textDraft when formatting Bold/Size/Color live!)
   useEffect(() => {
-    if (!editingTextEl) return;
-    setTextDraft(editingTextEl.content);
+    if (!editingTextId) return;
+    const found = useCanvasStore
+      .getState()
+      .elements.find((el): el is TextElement => el.id === editingTextId && el.type === 'text');
+    if (!found) return;
+    setTextDraft(found.content);
     const raf = requestAnimationFrame(() => {
       const ta = textAreaRef.current;
       if (ta) {
@@ -1033,7 +1057,7 @@ export function InkCanvas() {
       }
     });
     return () => cancelAnimationFrame(raf);
-  }, [editingTextEl]);
+  }, [editingTextId]);
 
   const dpr = useMemo(
     () => clampDpr(typeof window !== 'undefined' ? window.devicePixelRatio : 1),
@@ -2079,7 +2103,13 @@ export function InkCanvas() {
           onChange={(e) => setTextDraft(e.target.value)}
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
-          onBlur={() => {
+          onBlur={(e) => {
+            if (
+              e.relatedTarget instanceof HTMLElement &&
+              e.relatedTarget.closest('[data-testid="text-formatting-bar"]')
+            ) {
+              return;
+            }
             if (textDraft.trim()) {
               updateTextContent(editingTextEl.id, textDraft);
             } else {
@@ -2105,11 +2135,20 @@ export function InkCanvas() {
             top: textEditorScreenPos.y,
             width: Math.max(220, editingTextEl.transform.width * camera.zoom),
             minHeight: Math.max(44, editingTextEl.transform.height * camera.zoom),
+            fontFamily: editingTextEl.fontFamily,
             fontSize: `${editingTextEl.fontSize * camera.zoom}px`,
+            fontWeight: editingTextEl.fontWeight,
+            fontStyle: editingTextEl.italic ? 'italic' : 'normal',
+            textDecoration: editingTextEl.underline ? 'underline' : 'none',
+            textAlign: editingTextEl.align,
             color: resolveAdaptiveColor(editingTextEl.style.strokeColor, lightCanvas),
+            backgroundColor:
+              editingTextEl.style.fillColor && editingTextEl.style.fillColor !== 'transparent'
+                ? editingTextEl.style.fillColor
+                : undefined,
             lineHeight: editingTextEl.lineHeight,
           }}
-          className={`z-30 resize rounded-md border-2 border-[var(--accent-primary)] p-2 font-sans shadow-lg outline-none ${
+          className={`z-30 resize rounded-md border-2 border-[var(--accent-primary)] p-2 shadow-lg outline-none ${
             lightCanvas
               ? 'bg-white/95 text-slate-900 placeholder-slate-400'
               : 'bg-[#121316]/95 text-white placeholder-white/40'
