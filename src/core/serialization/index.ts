@@ -1,8 +1,26 @@
-import { CURRENT_SCHEMA_VERSION, nativeBackupSchema } from '@/core/model';
+import {
+  CURRENT_SCHEMA_VERSION,
+  nativeBackupSchema,
+  type CanvasElement,
+  type DocumentBlock,
+  type FileRecord,
+  type Folder,
+  type Page,
+  type Workspace,
+} from '@/core/model';
 import { migrateBackupPayload } from '@/storage/migrations';
-import type { z } from 'zod';
 
-export type NativeBackupPayload = z.infer<typeof nativeBackupSchema>;
+export interface NativeBackupPayload {
+  format: 'inkboard-studio-backup';
+  schemaVersion: number;
+  exportedAt: number;
+  workspaces: Workspace[];
+  folders: Folder[];
+  files: FileRecord[];
+  pages: Page[];
+  elements: CanvasElement[];
+  documentBlocks: DocumentBlock[];
+}
 
 export function serializeNativeBackup(
   data: Omit<NativeBackupPayload, 'format' | 'schemaVersion' | 'exportedAt'>,
@@ -19,5 +37,5 @@ export function serializeNativeBackup(
 export function parseNativeBackup(jsonText: string): NativeBackupPayload {
   const raw: unknown = JSON.parse(jsonText);
   const migrated = migrateBackupPayload(raw);
-  return nativeBackupSchema.parse(migrated);
+  return nativeBackupSchema.parse(migrated) as NativeBackupPayload;
 }

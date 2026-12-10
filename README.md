@@ -15,7 +15,8 @@
 
 ## Project Status
 
-- **Current Stage**: **Phase 0**, **V0.1**, **V0.2**, and **V0.3** completed; **V0.4 (Code Diagrams & Technical Docs)** implemented and undergoing verification.
+- **Current Stage**: **Phase 0 -> V0.1 -> V0.2 -> V0.3 -> V0.4 -> V0.5 (Offline PWA Release)** implemented and verified locally.
+- **Upcoming**: **V1.0 (Opt-In Cloud Release)** & **V1.1+ (Advanced Options)** — awaiting explicit external cloud provider credentials and hosting approval before provisioning any cloud services.
 
 ---
 

@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Download,
   FilePlus,
   FileText,
   FileUp,
@@ -46,6 +47,11 @@ import {
   updateFileMetadata,
 } from '@/storage/local/workspaceRepository';
 import { importPdfToNotebook } from '@/features/notebooks/pdfService';
+import {
+  exportFullWorkspaceBackupZip,
+  restoreFullWorkspaceBackupZip,
+} from '@/storage/local/backupService';
+import { triggerBrowserDownload } from '@/export/exportService';
 import { DEFAULT_WORKSPACE_ID } from '@/storage/local/fileRepository';
 
 type SidebarFilter = 'all' | 'recent' | 'pinned' | 'archived' | 'trash';
@@ -54,6 +60,8 @@ type SortKey = 'updatedAt' | 'title' | 'createdAt';
 export function Dashboard() {
   const navigate = useNavigate();
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const backupRestoreInputRef = useRef<HTMLInputElement | null>(null);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
 
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(DEFAULT_WORKSPACE_ID);
@@ -449,6 +457,52 @@ export function Dashboard() {
             </div>
 
             <input
+              ref={backupRestoreInputRef}
+              type="file"
+              accept=".zip,application/zip"
+              data-testid="backup-restore-input"
+              onChange={async (e) => {
+                const selected = e.target.files?.[0];
+                e.target.value = '';
+                if (!selected) return;
+                try {
+                  const summary = await restoreFullWorkspaceBackupZip(selected);
+                  setBackupNotice(
+                    `Restored ${summary.files} files, ${summary.pages} pages, ${summary.elements} elements, ${summary.assets} assets.`,
+                  );
+                  await refreshData(activeWorkspaceId);
+                } catch (err) {
+                  setBackupNotice(
+                    `Restore failed: ${err instanceof Error ? err.message : 'Invalid backup archive'}`,
+                  );
+                }
+              }}
+              className="hidden"
+            />
+            <button
+              type="button"
+              data-testid="backup-export-btn"
+              onClick={async () => {
+                const blob = await exportFullWorkspaceBackupZip();
+                triggerBrowserDownload(blob, `inkboard-backup-${Date.now()}.zip`);
+                setBackupNotice('Full workspace backup (.zip) downloaded.');
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+            >
+              <Download className="h-3.5 w-3.5 text-emerald-400" />
+              Backup
+            </button>
+            <button
+              type="button"
+              data-testid="backup-restore-btn"
+              onClick={() => backupRestoreInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-sky-400" />
+              Restore
+            </button>
+
+            <input
               ref={pdfInputRef}
               type="file"
               accept="application/pdf"
@@ -474,6 +528,25 @@ export function Dashboard() {
             </button>
           </div>
         </div>
+
+        {/* Backup / Restore feedback */}
+        {backupNotice && (
+          <div
+            role="status"
+            data-testid="backup-notice"
+            className="mb-4 flex items-center justify-between rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-xs text-[var(--text-primary)]"
+          >
+            <span>{backupNotice}</span>
+            <button
+              type="button"
+              onClick={() => setBackupNotice(null)}
+              aria-label="Dismiss notice"
+              className="rounded p-0.5 hover:bg-[var(--bg-surface-hover)]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* File Grid / List */}
         {loading ? (

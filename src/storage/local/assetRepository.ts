@@ -12,7 +12,15 @@ export const ALLOWED_ASSET_MIME_TYPES = new Set([
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
 export const MAX_PDF_BYTES = 50 * 1024 * 1024; // 50 MB
 
-export async function readBlobAsArrayBuffer(blob: Blob): Promise<ArrayBuffer> {
+export async function readBlobAsArrayBuffer(
+  blob: Blob | Uint8Array | ArrayBuffer,
+): Promise<ArrayBuffer> {
+  if (blob instanceof ArrayBuffer) return blob;
+  if (ArrayBuffer.isView(blob)) {
+    const out = new ArrayBuffer(blob.byteLength);
+    new Uint8Array(out).set(new Uint8Array(blob.buffer, blob.byteOffset, blob.byteLength));
+    return out;
+  }
   if (typeof blob.arrayBuffer === 'function') {
     return blob.arrayBuffer();
   }
@@ -86,6 +94,7 @@ export async function storeAssetBlob(
     width: dimensions?.width,
     height: dimensions?.height,
     blob,
+    bytes: new Uint8Array(buffer),
     createdAt: now,
     updatedAt: now,
     deletedAt: null,

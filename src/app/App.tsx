@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
-import { Moon, PenTool, Sun } from 'lucide-react';
+import { Moon, PenTool, Sun, WifiOff } from 'lucide-react';
 import { Dashboard } from '@/features/notebooks/Dashboard';
 import { EditorWorkspace } from '@/features/canvas/EditorWorkspace';
 import { useThemeStore } from './themeStore';
@@ -45,6 +45,20 @@ class AppErrorBoundary extends React.Component<
 
 function TopShellBar() {
   const { theme, brandName, toggleTheme } = useThemeStore();
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true,
+  );
+
+  useEffect(() => {
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   return (
     <header
@@ -80,8 +94,12 @@ function TopShellBar() {
       </div>
 
       <div className="flex items-center gap-2">
-        <span className="hidden rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/95 sm:inline-block">
-          Local-First · Offline Ready
+        <span
+          data-testid="network-status"
+          className="hidden items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/95 sm:inline-flex"
+        >
+          {!isOnline && <WifiOff className="h-3 w-3 text-amber-300" aria-hidden="true" />}
+          {isOnline ? 'Local-First · Offline Ready' : 'Offline Mode · Local Storage Active'}
         </span>
         <button
           type="button"

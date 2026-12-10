@@ -242,6 +242,7 @@ export interface AssetRecord extends BaseEntity {
   width?: number;
   height?: number;
   blob?: Blob;
+  bytes?: Uint8Array;
 }
 
 export interface RevisionRecord extends BaseEntity {

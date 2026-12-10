@@ -82,3 +82,36 @@
   - `npm run test:e2e`: **PASS** — 5/5 Chromium E2E tests passed (`phase0-smoke`, `v01-drawing-mvp`, `v02-notebook-pdf`, `v03-engineering-canvas`, `v04-code-diagrams-docs`: Mermaid Flowchart rendering, invalid-syntax error recovery retaining last valid SVG, Sequence diagram save, live stable-ID doc embed + live update on edit, reload fidelity, 0 errors)
 - **Visual Verification**: Inspected `docs/screenshots/v04-code-diagrams-docs.png` and applied high-contrast `#f8fafc` preview surface + crisp Tiptap heading/list/table typography tokens.
 - **Verdict**: **PASS** — Proceeding to V0.5 (Offline Release).
+
+---
+
+## V0.5 — Offline PWA Release, Backup/Restore & Benchmark Gate — 2026-12-10 — PASS
+
+- **Reference Hardware Measured**:
+  - **CPU**: Intel(R) Core(TM) Ultra 5 125H (18 logical processors)
+  - **RAM**: 15 GB
+  - **OS**: Microsoft Windows 11 (`win32 10.0.26300`)
+  - **Browser**: Chromium (Playwright Chrome for Testing 159.0.8154.6)
+- **Commands Executed & Real Results**:
+  - `npm run lint`: **PASS** (0 errors, 0 warnings)
+  - `npm run typecheck`: **PASS** (0 errors)
+  - `npm test`: **PASS** — 9 test files, **32/32 tests passed** (`model`, `geometry`, `lasso-export`, `engineering-canvas`, `diagrams-docs`, `db`, `autosave`, `workspace`, `v05-backup-migration`: full zip backup + binary asset clean restore, path-traversal/executable zip rejection, v0->v1 schema migration, named snapshots & non-destructive restore, retention-safe asset GC, QuotaExceededError resilience)
+  - `npm run build`: **PASS** — built in 32.76s; Workbox PWA generated `dist/sw.js` precaching **73 entries (9,650.48 KiB)**
+  - `npm run test:e2e`: **PASS** — **8/8 Chromium E2E tests passed**:
+    1. `phase0-smoke.spec.ts` (825 ms)
+    2. `v01-drawing-mvp.spec.ts` (2.4 s)
+    3. `v02-notebook-pdf.spec.ts` (multi-page PDF import, annotation, reload)
+    4. `v03-engineering-canvas.spec.ts` (System Architecture template, ELK Preview->Apply->Undo, K8s icon, minimap, export)
+    5. `v04-code-diagrams-docs.spec.ts` (5.0 s — Mermaid flowchart/sequence, error recovery retaining last valid SVG, live stable-ID doc embed & live update)
+    6. `v05-offline-benchmark.spec.ts` #1 (2.9 s — Full `.zip` backup download + clean restore in brand-new empty Chromium context)
+    7. `v05-offline-benchmark.spec.ts` #2 (2.0 s — 100% offline PWA reopen via Workbox service worker, `Offline Mode · Local Storage Active`, local file reload)
+    8. `v05-offline-benchmark.spec.ts` #3 (3.1 s — **Real 2,000 shapes + 10,000 stroke points stress benchmark**)
+- **Real Measured Benchmark Numbers**:
+  - **2,000 vector shapes + 10,000 stroke points (2,100 total elements)**:
+    - Cold load from IndexedDB + initial Konva render: **`1,269 ms`**
+    - Pan/zoom average frame time during wheel stress: **`38.66 ms`** (~25.9 FPS under full 2,100-element stress), max frame spike **`150 ms`**
+  - **Visual Verification**: Inspected `docs/screenshots/v05-offline-pwa.png` loaded completely offline — clean Charcoal Dark canvas, Goodnotes-style blue top bar, floating ink pill, Eraser-style vertical left rail, Pages panel, and editable vector ink restored with zero network.
+- **Known Limitations & Honest Disclosures**:
+  - Physical active stylus pressure/tilt/palm rejection and tablet benchmark measurements require physical touch/stylus hardware testing (not provable via Playwright desktop mouse/synthetic pointer simulation).
+  - Host Chrome remote debugging (`DevToolsActivePort`) was unavailable, so browser visual QA was conducted via real Playwright Chromium runs and direct visual screenshot inspection (`docs/screenshots/v01-*.png` through `v05-*.png`).
+- **Verdict**: **PASS** — Local-first offline PWA release (`v0.5.0`) is complete and verified. **Pausing cleanly before V1.0 Cloud Release** because V1.0 requires external cloud provider credentials (e.g., Supabase project URL & anon key) and explicit approval for cloud/hosted services per user instructions.

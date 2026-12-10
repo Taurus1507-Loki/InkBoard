@@ -3,6 +3,16 @@
 All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), aligned with the versioned roadmap in [`ROADMAP.md`](ROADMAP.md).
 
+## [0.5.0] — V0.5: Offline PWA Release, Backups, Migrations & Benchmarks (2026-12-10)
+
+### Added
+- **Offline PWA Support** (`vite.config.ts`, `public/icon.svg`, `src/app/App.tsx`): Configured `vite-plugin-pwa` with Workbox precaching (73 assets including local PDF.js worker, ELK, and Mermaid chunks), standalone web app manifest, automatic cleanup of outdated caches, and live Online/Offline status indicator.
+- **Full Workspace Backup & Clean Restore** (`src/storage/local/backupService.ts`, `src/features/notebooks/Dashboard.tsx`): Downloadable `.zip` full workspace backup including binary assets + manifest, atomic clean restore with strict security guards (path-traversal rejection, executable/script rejection, entry-count cap, zip-bomb uncompressed size cap, and Zod schema validation).
+- **Schema Migrations & Asset Garbage Collection** (`src/storage/migrations/index.ts`, `src/storage/local/backupService.ts`): Legacy `schemaVersion: 0 -> 1` forward migrator, future schema version rejection, and retention-safe soft-delete + purge garbage collection for unreferenced binary assets.
+- **Local Version History & Named Snapshots** (`src/storage/local/revisionRepository.ts`, `src/features/canvas/EditorWorkspace.tsx`): Save named snapshots, browse revision history, and restore any prior snapshot non-destructively as a new revision.
+- **Optional Cloud Environment Template**: Added `.env.example` (zero cloud credentials or paid services enabled by default).
+- **Full Regression & Real Hardware Benchmarks**: 32 unit/integration tests + 8/8 Playwright Chromium E2E tests covering offline reopen, fresh-browser zip restore, and 2,000-shape + 10,000-stroke-point stress benchmark.
+
 ## [0.4.0] — V0.4: Code Diagrams & Technical Documentation (2026-12-10)
 
 ### Added

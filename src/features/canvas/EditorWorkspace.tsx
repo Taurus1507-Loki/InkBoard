@@ -13,6 +13,7 @@ import {
   Hand,
   HelpCircle,
   Highlighter,
+  History,
   Home,
   Image as ImageIcon,
   Keyboard,
@@ -51,7 +52,12 @@ import {
   getStrokeSvgPath,
   unionBoxes,
 } from '@/core/geometry';
-import type { InkToolPreset, StrokePoint } from '@/core/model';
+import type { InkToolPreset, RevisionRecord, StrokePoint } from '@/core/model';
+import {
+  createFileRevision,
+  listFileRevisions,
+  restoreFileRevisionAsNew,
+} from '@/storage/local/revisionRepository';
 import { useThemeStore } from '@/app/themeStore';
 import { DEFAULT_SCRATCHPAD_FILE_ID } from '@/storage/local/fileRepository';
 import { getAssetBlob } from '@/storage/local/assetRepository';
@@ -96,6 +102,9 @@ export function EditorWorkspace() {
   const { theme, toggleTheme } = useThemeStore();
   const [showStylePopover, setShowStylePopover] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [revisions, setRevisions] = useState<RevisionRecord[]>([]);
+  const [snapshotName, setSnapshotName] = useState('');
   const [showExportModal, setShowExportModal] = useState(false);
   const [exportFormat, setExportFormat] = useState<'png' | 'svg' | 'pdf'>('pdf');
   const [exportScope, setExportScope] = useState<'page' | 'all' | 'selection'>('all');
@@ -661,6 +670,21 @@ export function EditorWorkspace() {
                   ? 'Error'
                   : 'Saved'}
             </span>
+
+            <button
+              type="button"
+              onClick={async () => {
+                await flushSave();
+                const list = await listFileRevisions(resolvedFileId);
+                setRevisions(list);
+                setShowHistoryModal(true);
+              }}
+              aria-label="Version history and snapshots"
+              title="Local Version History & Named Snapshots"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15"
+            >
+              <History className="h-4 w-4" aria-hidden="true" />
+            </button>
 
             <button
               type="button"
@@ -1392,6 +1416,92 @@ export function EditorWorkspace() {
             </button>
           </div>
         </footer>
+      )}
+
+      {/* Local Version History & Named Snapshots Modal */}
+      {showHistoryModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Version history"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <History className="h-4 w-4 text-[var(--ink-amber)]" />
+                <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+                  Version History &amp; Snapshots
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHistoryModal(false)}
+                aria-label="Close history modal"
+                className="rounded p-1 hover:bg-[var(--bg-surface-hover)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                value={snapshotName}
+                onChange={(e) => setSnapshotName(e.target.value)}
+                placeholder="Snapshot name (e.g. Before refactor)"
+                className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  await flushSave();
+                  await createFileRevision(resolvedFileId, snapshotName, 'named');
+                  setSnapshotName('');
+                  setRevisions(await listFileRevisions(resolvedFileId));
+                  showToast('Saved named snapshot');
+                }}
+                className="rounded-lg bg-[var(--accent-primary)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-primary-hover)]"
+              >
+                Save Snapshot
+              </button>
+            </div>
+
+            <div className="max-h-64 space-y-1.5 overflow-y-auto">
+              {revisions.length === 0 && (
+                <p className="py-4 text-center text-xs text-[var(--text-muted)]">
+                  No snapshots saved yet. Create one above to preserve a restore point.
+                </p>
+              )}
+              {revisions.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-[var(--text-primary)]">
+                      {rev.name || 'Revision'}
+                    </div>
+                    <div className="text-[10px] text-[var(--text-muted)]">
+                      {new Date(rev.createdAt).toLocaleString()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await restoreFileRevisionAsNew(rev.id);
+                      await loadFile(resolvedFileId);
+                      setShowHistoryModal(false);
+                      showToast(`Restored "${rev.name}" as a new revision`);
+                    }}
+                    className="rounded border border-[var(--border-strong)] px-2 py-1 text-[11px] hover:bg-[var(--bg-surface-hover)]"
+                  >
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Export Dialog */}
