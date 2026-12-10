@@ -66,6 +66,76 @@ export function computeFitViewport(
   };
 }
 
+export interface SafePadding {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+}
+
+export const DEFAULT_FIXED_PAGE_PADDING: SafePadding = {
+  left: 76,
+  right: 24,
+  top: 60,
+  bottom: 24,
+};
+
+export function computeFixedPageFitViewport(
+  pageWidth: number,
+  pageHeight: number,
+  stageWidth: number,
+  stageHeight: number,
+  pad: SafePadding = DEFAULT_FIXED_PAGE_PADDING,
+): ViewportTransform {
+  const availW = Math.max(80, stageWidth - pad.left - pad.right);
+  const availH = Math.max(80, stageHeight - pad.top - pad.bottom);
+  const zoom = clampZoom(
+    Math.min(availW / Math.max(1, pageWidth), availH / Math.max(1, pageHeight), 1.5),
+  );
+  const scaledW = pageWidth * zoom;
+  const scaledH = pageHeight * zoom;
+  return {
+    zoom,
+    x: pad.left + (availW - scaledW) / 2,
+    y: pad.top + (availH - scaledH) / 2,
+  };
+}
+
+export function clampFixedPageCamera(
+  camera: ViewportTransform,
+  pageWidth: number,
+  pageHeight: number,
+  stageWidth: number,
+  stageHeight: number,
+  pad: SafePadding = DEFAULT_FIXED_PAGE_PADDING,
+): ViewportTransform {
+  const zoom = clampZoom(camera.zoom);
+  const availW = Math.max(80, stageWidth - pad.left - pad.right);
+  const availH = Math.max(80, stageHeight - pad.top - pad.bottom);
+  const scaledW = pageWidth * zoom;
+  const scaledH = pageHeight * zoom;
+
+  let x: number;
+  if (scaledW <= availW) {
+    x = pad.left + (availW - scaledW) / 2;
+  } else {
+    const minX = stageWidth - pad.right - scaledW;
+    const maxX = pad.left;
+    x = Math.min(maxX, Math.max(minX, camera.x));
+  }
+
+  let y: number;
+  if (scaledH <= availH) {
+    y = pad.top + (availH - scaledH) / 2;
+  } else {
+    const minY = stageHeight - pad.bottom - scaledH;
+    const maxY = pad.top;
+    y = Math.min(maxY, Math.max(minY, camera.y));
+  }
+
+  return { x, y, zoom };
+}
+
 export function boxesIntersect(a: BoundingBox, b: BoundingBox): boolean {
   return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 }

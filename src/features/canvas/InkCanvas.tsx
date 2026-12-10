@@ -838,6 +838,7 @@ export function InkCanvas() {
   const camera = useCanvasStore((s) => s.camera);
 
   const setCamera = useCanvasStore((s) => s.setCamera);
+  const setStoreStageSize = useCanvasStore((s) => s.setStageSize);
   const setSelectedIds = useCanvasStore((s) => s.setSelectedIds);
   const setEditingTextId = useCanvasStore((s) => s.setEditingTextId);
   const openCodeDiagramModal = useCanvasStore((s) => s.openCodeDiagramModal);
@@ -1070,14 +1071,17 @@ export function InkCanvas() {
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        setStageSize({ width: Math.floor(rect.width), height: Math.floor(rect.height) });
+        const w = Math.floor(rect.width);
+        const h = Math.floor(rect.height);
+        setStageSize({ width: w, height: h });
+        setStoreStageSize(w, h);
       }
     };
     updateSize();
     const ro = new ResizeObserver(updateSize);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [setStoreStageSize]);
 
   // Spacebar pan, Shift straight-line, and Arrow keyboard nudging
   useEffect(() => {

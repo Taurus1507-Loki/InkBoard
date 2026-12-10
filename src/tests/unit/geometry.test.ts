@@ -3,7 +3,9 @@ import {
   INK_PRESETS,
   applyStraightLineConstraint,
   clampDpr,
+  clampFixedPageCamera,
   computeFitViewport,
+  computeFixedPageFitViewport,
   computePointsBBox,
   getDefaultPaletteSwatches,
   getStrokeSvgPath,
@@ -227,5 +229,25 @@ describe('CommandHistory undo/redo transactions', () => {
     const darkSwatches = getDefaultPaletteSwatches(false).map((s) => s.name);
     expect(lightSwatches).toEqual(['Black', 'Red', 'Green', 'Yellow', 'Pink', 'Amber']);
     expect(darkSwatches).toEqual(['White', 'Red', 'Green', 'Yellow', 'Pink', 'Amber']);
+  });
+
+  it('keeps fixed notebook pages rigidly centered when fitting and clamped when zoomed in', () => {
+    const pad = { left: 76, right: 24, top: 60, bottom: 24 };
+    const fit = computeFixedPageFitViewport(794, 1123, 1024, 700, pad);
+    // Entire page fits cleanly inside the safe area (no truncation or left-rail overlap)
+    expect(fit.x).toBeGreaterThanOrEqual(pad.left);
+    expect(fit.y).toBeGreaterThanOrEqual(pad.top);
+    expect(fit.x + 794 * fit.zoom).toBeLessThanOrEqual(1024 - pad.right + 0.01);
+    expect(fit.y + 1123 * fit.zoom).toBeLessThanOrEqual(700 - pad.bottom + 0.01);
+
+    // Trying to pan off-screen while page fits locks it rigidly centered
+    const triedOffscreen = clampFixedPageCamera({ x: -500, y: 900, zoom: fit.zoom }, 794, 1123, 1024, 700, pad);
+    expect(triedOffscreen.x).toBeCloseTo(fit.x, 2);
+    expect(triedOffscreen.y).toBeCloseTo(fit.y, 2);
+
+    // When zoomed in larger than viewport, panning is clamped strictly to page edges
+    const zoomed = clampFixedPageCamera({ x: 500, y: -5000, zoom: 2 }, 794, 1123, 1024, 700, pad);
+    expect(zoomed.x).toBe(pad.left);
+    expect(zoomed.y).toBe(700 - pad.bottom - 1123 * 2);
   });
 });

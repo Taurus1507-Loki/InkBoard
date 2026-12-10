@@ -211,6 +211,7 @@ export function EditorWorkspace() {
   const setPresentationMode = useCanvasStore((s) => s.setPresentationMode);
   const setSpotlightEnabled = useCanvasStore((s) => s.setSpotlightEnabled);
   const setCamera = useCanvasStore((s) => s.setCamera);
+  const fitFixedPage = useCanvasStore((s) => s.fitFixedPage);
   const setActivePage = useCanvasStore((s) => s.setActivePage);
   const addTextAt = useCanvasStore((s) => s.addTextAt);
   const updateTextFormatting = useCanvasStore((s) => s.updateTextFormatting);
@@ -535,13 +536,7 @@ export function EditorWorkspace() {
 
   const handleFitContent = () => {
     if (activePage?.kind === 'fixed') {
-      setCamera(
-        computeFitViewport(
-          [0, 0, activePage.width, activePage.height],
-          window.innerWidth - (leftSidebarOpen ? 240 : 0),
-          window.innerHeight - 96,
-        ),
-      );
+      fitFixedPage();
       return;
     }
     const boxes = pageElements.map(getElementBBox);
