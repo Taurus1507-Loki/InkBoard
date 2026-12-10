@@ -821,6 +821,13 @@ export function InkCanvas() {
   const [dragOffset, setDragOffset] = useState<Point2D | null>(null);
   const [resizePreview, setResizePreview] = useState<{ elementId: string; rect: ResizeRect } | null>(null);
   const [rotatePreview, setRotatePreview] = useState<{ elementId: string; rotation: number } | null>(null);
+  const [connectorEditPreview, setConnectorEditPreview] = useState<{
+    elementId: string;
+    start: Point2D;
+    end: Point2D;
+    waypoints: Point2D[];
+    angleDeg?: number;
+  } | null>(null);
   const [hoverResizeCursor, setHoverResizeCursor] = useState<string | null>(null);
   const [textDraft, setTextDraft] = useState<string>('');
   const textDraftRef = useRef<string>('');
@@ -890,6 +897,7 @@ export function InkCanvas() {
   const discardEmptyText = useCanvasStore((s) => s.discardEmptyText);
   const resizeElement = useCanvasStore((s) => s.resizeElement);
   const setElementRotation = useCanvasStore((s) => s.setElementRotation);
+  const updateConnectorEndpoints = useCanvasStore((s) => s.updateConnectorEndpoints);
   const addBasicShape = useCanvasStore((s) => s.addBasicShape);
   const addConnector = useCanvasStore((s) => s.addConnector);
   const addFrame = useCanvasStore((s) => s.addFrame);
@@ -964,6 +972,21 @@ export function InkCanvas() {
   const rotateDragRef = useRef<{
     elementId: string;
     center: Point2D;
+  } | null>(null);
+  const connectorEndpointDragRef = useRef<{
+    elementId: string;
+    which: 'start' | 'end';
+    fixedPoint: Point2D;
+    waypoints: Point2D[];
+  } | null>(null);
+  const connectorRotateDragRef = useRef<{
+    elementId: string;
+    center: Point2D;
+    origStart: Point2D;
+    origEnd: Point2D;
+    origWaypoints: Point2D[];
+    startPointerAngle: number;
+    baseLineAngleDeg: number;
   } | null>(null);
   const panStartRef = useRef<{ screen: Point2D; camera: { x: number; y: number } } | null>(null);
   const pinchStartRef = useRef<{
@@ -1085,6 +1108,46 @@ export function InkCanvas() {
       activeResizableRotation,
     );
   }, [activeResizableRotation, camera.zoom, resizableBox]);
+
+  // Single selected Line/Arrow handles: Start tip, End tip, and Midpoint Rotation Knob
+  const selectedConnectorHandles = useMemo(() => {
+    if (editingTextId || selectedIds.length !== 1) return null;
+    const el = pageElements.find(
+      (e): e is ConnectorElement => e.id === selectedIds[0] && e.type === 'connector' && !e.locked,
+    );
+    if (!el) return null;
+    let start: Point2D;
+    let end: Point2D;
+    let waypoints = el.waypoints;
+    if (connectorEditPreview && connectorEditPreview.elementId === el.id) {
+      start = connectorEditPreview.start;
+      end = connectorEditPreview.end;
+      waypoints = connectorEditPreview.waypoints;
+    } else {
+      const resolved = resolveConnectorEndpoints(el, liveElementsById);
+      const dx = dragOffset ? dragOffset.x : 0;
+      const dy = dragOffset ? dragOffset.y : 0;
+      start = el.startBinding.elementId
+        ? resolved.start
+        : { x: resolved.start.x + dx, y: resolved.start.y + dy };
+      end = el.endBinding.elementId
+        ? resolved.end
+        : { x: resolved.end.x + dx, y: resolved.end.y + dy };
+    }
+    const mid: Point2D = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+    const vx = end.x - start.x;
+    const vy = end.y - start.y;
+    const len = Math.hypot(vx, vy) || 1;
+    let nx = vy / len;
+    let ny = -vx / len;
+    if (ny > 0.01) {
+      nx = -nx;
+      ny = -ny;
+    }
+    const stemDist = 26 / camera.zoom;
+    const rotateKnob: Point2D = { x: mid.x + nx * stemDist, y: mid.y + ny * stemDist };
+    return { element: el, start, end, waypoints, mid, rotateKnob };
+  }, [camera.zoom, connectorEditPreview, dragOffset, editingTextId, liveElementsById, pageElements, selectedIds]);
 
   // Viewport frustum culling via RBush spatial index (always keep connectors & frames visible)
   const visibleElements = useMemo(() => {
@@ -1485,7 +1548,58 @@ export function InkCanvas() {
     }
 
     if (activeTool === 'select') {
-      // 1a. Check interactive Rotation Handle FIRST!
+      // 1a. Check Line/Arrow Rotation Knob & Endpoint Handles FIRST!
+      if (selectedConnectorHandles) {
+        const hitR = 13 / camera.zoom;
+        const { element: conn, start, end, waypoints, mid, rotateKnob } = selectedConnectorHandles;
+        if (Math.hypot(rotateKnob.x - worldPt.x, rotateKnob.y - worldPt.y) <= hitR) {
+          activeDrawPointerIdRef.current = e.pointerId;
+          const startPointerAngle = Math.atan2(worldPt.y - mid.y, worldPt.x - mid.x);
+          const baseLineAngleDeg =
+            (((Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI) % 360 + 360) % 360;
+          connectorRotateDragRef.current = {
+            elementId: conn.id,
+            center: mid,
+            origStart: start,
+            origEnd: end,
+            origWaypoints: waypoints,
+            startPointerAngle,
+            baseLineAngleDeg,
+          };
+          setConnectorEditPreview({
+            elementId: conn.id,
+            start,
+            end,
+            waypoints,
+            angleDeg: baseLineAngleDeg,
+          });
+          return;
+        }
+        if (Math.hypot(start.x - worldPt.x, start.y - worldPt.y) <= hitR) {
+          activeDrawPointerIdRef.current = e.pointerId;
+          connectorEndpointDragRef.current = {
+            elementId: conn.id,
+            which: 'start',
+            fixedPoint: end,
+            waypoints: [],
+          };
+          setConnectorEditPreview({ elementId: conn.id, start, end, waypoints: [] });
+          return;
+        }
+        if (Math.hypot(end.x - worldPt.x, end.y - worldPt.y) <= hitR) {
+          activeDrawPointerIdRef.current = e.pointerId;
+          connectorEndpointDragRef.current = {
+            elementId: conn.id,
+            which: 'end',
+            fixedPoint: start,
+            waypoints: [],
+          };
+          setConnectorEditPreview({ elementId: conn.id, start, end, waypoints: [] });
+          return;
+        }
+      }
+
+      // 1b. Check interactive Rotation Handle for figures/text!
       if (resizableElement && resizableBox && rotateHandlePos) {
         const rotHitRadius = 13 / camera.zoom;
         if (Math.hypot(rotateHandlePos.x - worldPt.x, rotateHandlePos.y - worldPt.y) <= rotHitRadius) {
@@ -1647,6 +1761,55 @@ export function InkCanvas() {
 
     const worldPt = screenToWorld(screenPt, camera);
 
+    // Active Line/Arrow midpoint rotation drag (hold Shift to snap 15° increments)
+    if (connectorRotateDragRef.current && activeDrawPointerIdRef.current === e.pointerId) {
+      const { elementId, center, origStart, origEnd, origWaypoints, startPointerAngle, baseLineAngleDeg } =
+        connectorRotateDragRef.current;
+      const curPointerAngle = Math.atan2(worldPt.y - center.y, worldPt.x - center.x);
+      let deltaDeg = ((curPointerAngle - startPointerAngle) * 180) / Math.PI;
+      if (e.shiftKey || shiftPressed) {
+        const snappedTotal = Math.round((baseLineAngleDeg + deltaDeg) / 15) * 15;
+        deltaDeg = snappedTotal - baseLineAngleDeg;
+      }
+      const nextStart = rotatePointAround(origStart, center, deltaDeg);
+      const nextEnd = rotatePointAround(origEnd, center, deltaDeg);
+      const nextWaypoints = origWaypoints.map((pt) => rotatePointAround(pt, center, deltaDeg));
+      const angleDeg = (((baseLineAngleDeg + deltaDeg) % 360) + 360) % 360;
+      setConnectorEditPreview({
+        elementId,
+        start: nextStart,
+        end: nextEnd,
+        waypoints: nextWaypoints,
+        angleDeg,
+      });
+      return;
+    }
+
+    // Active Line/Arrow endpoint drag (rotates & resizes freely; Shift snaps 15°, gentle H/V snap)
+    if (connectorEndpointDragRef.current && activeDrawPointerIdRef.current === e.pointerId) {
+      const { elementId, which, fixedPoint, waypoints } = connectorEndpointDragRef.current;
+      let nextPt = worldPt;
+      if (e.shiftKey || shiftPressed) {
+        const len = Math.hypot(worldPt.x - fixedPoint.x, worldPt.y - fixedPoint.y);
+        const angleRad = Math.atan2(worldPt.y - fixedPoint.y, worldPt.x - fixedPoint.x);
+        const snappedRad = (Math.round(((angleRad * 180) / Math.PI) / 15) * 15 * Math.PI) / 180;
+        nextPt = {
+          x: fixedPoint.x + len * Math.cos(snappedRad),
+          y: fixedPoint.y + len * Math.sin(snappedRad),
+        };
+      } else if (Math.abs(worldPt.y - fixedPoint.y) < 6) {
+        nextPt = { x: worldPt.x, y: fixedPoint.y };
+      } else if (Math.abs(worldPt.x - fixedPoint.x) < 6) {
+        nextPt = { x: fixedPoint.x, y: worldPt.y };
+      }
+      const start = which === 'start' ? nextPt : fixedPoint;
+      const end = which === 'end' ? nextPt : fixedPoint;
+      const angleDeg =
+        (((Math.atan2(end.y - start.y, end.x - start.x) * 180) / Math.PI) % 360 + 360) % 360;
+      setConnectorEditPreview({ elementId, start, end, waypoints, angleDeg });
+      return;
+    }
+
     // Active drag rotation around figure center (hold Shift to snap 15° increments)
     if (rotateDragRef.current && activeDrawPointerIdRef.current === e.pointerId) {
       const { elementId, center } = rotateDragRef.current;
@@ -1675,10 +1838,22 @@ export function InkCanvas() {
       return;
     }
 
-    // Hover cursor feedback over rotation knob and corner/edge resize handles
+    // Hover cursor feedback over Line/Arrow rotation & endpoint handles, or figure rotation/resize handles
     if (activeTool === 'select' && !dragSelectStartRef.current && !marqueeDraft) {
       const hitRadius = 12 / camera.zoom;
-      if (
+      if (selectedConnectorHandles) {
+        const { start, end, rotateKnob } = selectedConnectorHandles;
+        if (Math.hypot(rotateKnob.x - worldPt.x, rotateKnob.y - worldPt.y) <= hitRadius) {
+          setHoverResizeCursor('grab');
+        } else if (
+          Math.hypot(start.x - worldPt.x, start.y - worldPt.y) <= hitRadius ||
+          Math.hypot(end.x - worldPt.x, end.y - worldPt.y) <= hitRadius
+        ) {
+          setHoverResizeCursor('crosshair');
+        } else {
+          setHoverResizeCursor(null);
+        }
+      } else if (
         rotateHandlePos &&
         Math.hypot(rotateHandlePos.x - worldPt.x, rotateHandlePos.y - worldPt.y) <= hitRadius
       ) {
@@ -1878,7 +2053,15 @@ export function InkCanvas() {
     if (activeDrawPointerIdRef.current === pointerId) {
       activeDrawPointerIdRef.current = null;
 
-      if (rotateDragRef.current) {
+      if (connectorRotateDragRef.current || connectorEndpointDragRef.current) {
+        const preview = connectorEditPreview;
+        connectorRotateDragRef.current = null;
+        connectorEndpointDragRef.current = null;
+        setConnectorEditPreview(null);
+        if (!cancelled && preview) {
+          updateConnectorEndpoints(preview.elementId, preview.start, preview.end, preview.waypoints);
+        }
+      } else if (rotateDragRef.current) {
         const preview = rotatePreview;
         rotateDragRef.current = null;
         setRotatePreview(null);
@@ -2189,13 +2372,36 @@ export function InkCanvas() {
               );
             }
             if (el.type === 'connector') {
+              const effectiveConn =
+                connectorEditPreview && connectorEditPreview.elementId === el.id
+                  ? {
+                      ...el,
+                      startBinding: {
+                        elementId: null,
+                        portId: null,
+                        fallbackPoint: connectorEditPreview.start,
+                      },
+                      endBinding: {
+                        elementId: null,
+                        portId: null,
+                        fallbackPoint: connectorEditPreview.end,
+                      },
+                      waypoints: connectorEditPreview.waypoints,
+                      routing:
+                        connectorEditPreview.waypoints.length > 0 ? el.routing : ('straight' as const),
+                    }
+                  : el;
               return (
                 <ConnectorElementNode
                   key={el.id}
-                  el={el}
+                  el={effectiveConn}
                   elementsById={liveElementsById}
                   selected={isSel}
-                  dragOffset={effectiveDrag}
+                  dragOffset={
+                    connectorEditPreview && connectorEditPreview.elementId === el.id
+                      ? null
+                      : effectiveDrag
+                  }
                   lightCanvas={lightCanvas}
                 />
               );
@@ -2224,6 +2430,59 @@ export function InkCanvas() {
             listening={false}
             perfectDrawEnabled={false}
           />
+          {selectedConnectorHandles && activeTool === 'select' && (
+            <>
+              <Line
+                points={[
+                  selectedConnectorHandles.mid.x,
+                  selectedConnectorHandles.mid.y,
+                  selectedConnectorHandles.rotateKnob.x,
+                  selectedConnectorHandles.rotateKnob.y,
+                ]}
+                stroke="#3b82f6"
+                strokeWidth={1.5 / camera.zoom}
+                listening={false}
+              />
+              <Circle
+                x={selectedConnectorHandles.rotateKnob.x}
+                y={selectedConnectorHandles.rotateKnob.y}
+                radius={6 / camera.zoom}
+                fill="#ffffff"
+                stroke="#2563eb"
+                strokeWidth={1.8 / camera.zoom}
+                listening={false}
+              />
+              <Circle
+                x={selectedConnectorHandles.start.x}
+                y={selectedConnectorHandles.start.y}
+                radius={5.5 / camera.zoom}
+                fill="#ffffff"
+                stroke="#2563eb"
+                strokeWidth={1.8 / camera.zoom}
+                listening={false}
+              />
+              <Circle
+                x={selectedConnectorHandles.end.x}
+                y={selectedConnectorHandles.end.y}
+                radius={5.5 / camera.zoom}
+                fill="#ffffff"
+                stroke="#2563eb"
+                strokeWidth={1.8 / camera.zoom}
+                listening={false}
+              />
+              {connectorEditPreview && typeof connectorEditPreview.angleDeg === 'number' && (
+                <KonvaText
+                  x={selectedConnectorHandles.rotateKnob.x + 10 / camera.zoom}
+                  y={selectedConnectorHandles.rotateKnob.y - 8 / camera.zoom}
+                  text={`${Math.round(connectorEditPreview.angleDeg)}°`}
+                  fontSize={12 / camera.zoom}
+                  fontStyle="bold"
+                  fill="#60a5fa"
+                  listening={false}
+                />
+              )}
+            </>
+          )}
           {resizableBox && activeTool === 'select' && (
             <>
               {rotateHandlePos && resizeHandles[1] && (

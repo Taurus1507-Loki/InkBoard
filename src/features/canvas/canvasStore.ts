@@ -42,6 +42,7 @@ import {
   isElementInsideLasso,
   measureFreeFlowText,
   resolveAdaptiveColor,
+  resolveConnectorEndpoints,
   sanitizeSvgMarkup,
   snapValueToGrid,
   splitStrokeByEraser,
@@ -393,6 +394,12 @@ interface CanvasEditorState {
     nextBox: { x: number; y: number; width: number; height: number },
   ) => void;
   setElementRotation: (elementId: string, rotationDeg: number) => void;
+  updateConnectorEndpoints: (
+    elementId: string,
+    start: Point2D,
+    end: Point2D,
+    waypoints?: Point2D[],
+  ) => void;
   addImageFile: (file: File, worldPos?: Point2D) => Promise<void>;
   addBasicShape: (
     kind: ShapeKind,
@@ -1795,6 +1802,41 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     );
   },
 
+  updateConnectorEndpoints: (elementId, start, end, waypoints) => {
+    const { activePageId, elements } = get();
+    if (!activePageId) return;
+    const target = elements.find(
+      (el): el is ConnectorElement => el.id === elementId && el.type === 'connector' && !el.locked,
+    );
+    if (!target) return;
+    const nextWaypoints = waypoints ?? target.waypoints;
+    const allPts = [start, ...nextWaypoints, end];
+    const minX = Math.min(...allPts.map((p) => p.x));
+    const minY = Math.min(...allPts.map((p) => p.y));
+    const maxX = Math.max(...allPts.map((p) => p.x));
+    const maxY = Math.max(...allPts.map((p) => p.y));
+    const updated: ConnectorElement = {
+      ...target,
+      startBinding: { elementId: null, portId: null, fallbackPoint: start },
+      endBinding: { elementId: null, portId: null, fallbackPoint: end },
+      waypoints: nextWaypoints,
+      routing: nextWaypoints.length > 0 ? target.routing : 'straight',
+      transform: {
+        ...target.transform,
+        x: minX,
+        y: minY,
+        width: Math.max(1, maxX - minX),
+        height: Math.max(1, maxY - minY),
+      },
+      updatedAt: Date.now(),
+    };
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, [target], [updated], 'Adjust line/arrow'),
+      get,
+      set,
+    );
+  },
+
   addImageFile: async (imageFile, worldPos) => {
     const { file, activePageId, elements } = get();
     if (!file || !activePageId) return;
@@ -2447,8 +2489,47 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     if (before.length === 0) return;
 
     const rad = (rotationDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const elementsById = new Map(elements.map((e) => [e.id, e]));
     const now = Date.now();
     const after: CanvasElement[] = before.map((el) => {
+      if (el.type === 'connector') {
+        const { start, end } = resolveConnectorEndpoints(el, elementsById);
+        const cx = (start.x + end.x) / 2;
+        const cy = (start.y + end.y) / 2;
+        const xform = (pt: Point2D): Point2D => {
+          const rx = (pt.x - cx) * scaleX;
+          const ry = (pt.y - cy) * scaleY;
+          return {
+            x: cx + rx * cos - ry * sin + dx,
+            y: cy + rx * sin + ry * cos + dy,
+          };
+        };
+        const nextStart = xform(start);
+        const nextEnd = xform(end);
+        const nextWaypoints = el.waypoints.map(xform);
+        const allPts = [nextStart, ...nextWaypoints, nextEnd];
+        const minX = Math.min(...allPts.map((p) => p.x));
+        const minY = Math.min(...allPts.map((p) => p.y));
+        const maxX = Math.max(...allPts.map((p) => p.x));
+        const maxY = Math.max(...allPts.map((p) => p.y));
+        return {
+          ...el,
+          startBinding: { elementId: null, portId: null, fallbackPoint: nextStart },
+          endBinding: { elementId: null, portId: null, fallbackPoint: nextEnd },
+          waypoints: nextWaypoints,
+          routing: nextWaypoints.length > 0 ? el.routing : 'straight',
+          transform: {
+            ...el.transform,
+            x: minX,
+            y: minY,
+            width: Math.max(1, maxX - minX),
+            height: Math.max(1, maxY - minY),
+          },
+          updatedAt: now,
+        };
+      }
       if (el.type === 'stroke') {
         const pivot = { x: (el.bbox[0] + el.bbox[2]) / 2, y: (el.bbox[1] + el.bbox[3]) / 2 };
         const nextPoints = transformStrokePoints(el.points, pivot, scaleX, scaleY, rad, dx, dy);
