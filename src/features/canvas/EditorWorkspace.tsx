@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   BoxSelect,
@@ -49,6 +49,7 @@ import {
   getStrokeSvgPath,
   isCanvasLight,
   unionBoxes,
+  zoomToPoint,
 } from '@/core/geometry';
 import type { InkToolPreset, RevisionRecord, StrokePoint } from '@/core/model';
 import {
@@ -208,10 +209,51 @@ export function EditorWorkspace() {
     };
   }, [resolvedFileId, loadFile, flushSave]);
 
+  const zoomCanvasAtCenter = useCallback(
+    (nextZoom: number) => {
+      const cur = useCanvasStore.getState().camera;
+      const surface = document.querySelector('[data-testid="ink-canvas-surface"]');
+      const rect = surface?.getBoundingClientRect();
+      const center = rect
+        ? { x: rect.width / 2, y: rect.height / 2 }
+        : { x: window.innerWidth / 2, y: (window.innerHeight - 96) / 2 };
+      setCamera(zoomToPoint(cur, center, nextZoom));
+    },
+    [setCamera],
+  );
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const mod = e.ctrlKey || e.metaKey;
+
+      // Intercept browser zoom shortcuts so ONLY the canvas/page zooms, never the app UI chrome
+      if (mod && viewMode !== 'document') {
+        if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') {
+          e.preventDefault();
+          const cur = useCanvasStore.getState().camera;
+          zoomCanvasAtCenter(cur.zoom * 1.15);
+          return;
+        }
+        if (e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') {
+          e.preventDefault();
+          const cur = useCanvasStore.getState().camera;
+          zoomCanvasAtCenter(cur.zoom / 1.15);
+          return;
+        }
+        if (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') {
+          e.preventDefault();
+          zoomCanvasAtCenter(1);
+          return;
+        }
+      }
+
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
+        return;
+      }
 
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
@@ -250,6 +292,19 @@ export function EditorWorkspace() {
       }
       if (!mod) {
         switch (e.key.toLowerCase()) {
+          case '+':
+          case '=':
+            if (viewMode !== 'document') {
+              e.preventDefault();
+              zoomCanvasAtCenter(useCanvasStore.getState().camera.zoom * 1.15);
+            }
+            break;
+          case '-':
+            if (viewMode !== 'document') {
+              e.preventDefault();
+              zoomCanvasAtCenter(useCanvasStore.getState().camera.zoom / 1.15);
+            }
+            break;
           case 'v':
             setActiveTool('select');
             break;
@@ -299,8 +354,22 @@ export function EditorWorkspace() {
         }
       }
     };
+    const onGlobalWheel = (e: WheelEvent) => {
+      if ((e.ctrlKey || e.metaKey) && viewMode !== 'document') {
+        e.preventDefault();
+        const target = e.target as HTMLElement | null;
+        if (!target?.closest('[data-testid="ink-canvas-surface"]')) {
+          const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+          zoomCanvasAtCenter(useCanvasStore.getState().camera.zoom * factor);
+        }
+      }
+    };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('wheel', onGlobalWheel, { passive: false });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('wheel', onGlobalWheel);
+    };
   }, [
     copySelected,
     deleteSelected,
@@ -312,6 +381,8 @@ export function EditorWorkspace() {
     setActiveTool,
     setPresentationMode,
     undo,
+    viewMode,
+    zoomCanvasAtCenter,
   ]);
 
   useEffect(() => {
@@ -1432,7 +1503,7 @@ export function EditorWorkspace() {
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setCamera({ ...camera, zoom: Math.max(0.1, camera.zoom / 1.2) })}
+              onClick={() => zoomCanvasAtCenter(camera.zoom / 1.2)}
               aria-label="Zoom out"
               className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
             >
@@ -1441,15 +1512,15 @@ export function EditorWorkspace() {
             <button
               type="button"
               data-testid="zoom-readout"
-              onClick={() => setCamera({ x: 0, y: 0, zoom: 1 })}
-              title="Reset zoom to 100%"
+              onClick={() => zoomCanvasAtCenter(1)}
+              title="Reset zoom to 100% (Ctrl+0)"
               className="min-w-[3.5rem] rounded px-1.5 py-1 text-center font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
             >
               {Math.round(camera.zoom * 100)}%
             </button>
             <button
               type="button"
-              onClick={() => setCamera({ ...camera, zoom: Math.min(8, camera.zoom * 1.2) })}
+              onClick={() => zoomCanvasAtCenter(camera.zoom * 1.2)}
               aria-label="Zoom in"
               className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
             >
@@ -1693,6 +1764,8 @@ export function EditorWorkspace() {
               <dd className="text-[var(--text-secondary)]">Undo / Redo</dd>
               <dt className="font-mono text-[var(--text-primary)]">Ctrl+C / Ctrl+V / Ctrl+D</dt>
               <dd className="text-[var(--text-secondary)]">Copy / Paste / Duplicate</dd>
+              <dt className="font-mono text-[var(--text-primary)]">Ctrl++ / Ctrl+- / Ctrl+0</dt>
+              <dd className="text-[var(--text-secondary)]">Zoom page in / out / 100%</dd>
             </dl>
           </div>
         </div>

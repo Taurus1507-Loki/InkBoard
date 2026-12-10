@@ -1671,12 +1671,20 @@ export function InkCanvas() {
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
-    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-    setCamera(zoomToPoint(camera, screenPt, camera.zoom * factor));
-  };
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const screenPt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      const cur = useCanvasStore.getState().camera;
+      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+      setCamera(zoomToPoint(cur, screenPt, cur.zoom * factor));
+    };
+    el.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onNativeWheel);
+  }, [setCamera]);
 
   const gridLines = useMemo(() => {
     if (!showGrid || activePage?.kind === 'fixed') return [];
@@ -1744,7 +1752,6 @@ export function InkCanvas() {
         setEraserCursor(null);
         setSpotlightPos(null);
       }}
-      onWheel={handleWheel}
     >
       <Stage
         width={stageSize.width}
