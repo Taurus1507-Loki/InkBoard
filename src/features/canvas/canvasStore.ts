@@ -234,6 +234,7 @@ interface CanvasEditorState {
     elementId: string,
     nextBox: { x: number; y: number; width: number; height: number },
   ) => void;
+  setElementRotation: (elementId: string, rotationDeg: number) => void;
   addImageFile: (file: File, worldPos?: Point2D) => Promise<void>;
   addBasicShape: (
     kind: ShapeKind,
@@ -1087,6 +1088,53 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
 
     executeSceneCommand(
       createReplaceElementsCommand(createId(), activePageId, [target], [updated], 'Resize element'),
+      get,
+      set,
+    );
+  },
+
+  setElementRotation: (elementId, rotationDeg) => {
+    const { activePageId, elements } = get();
+    if (!activePageId) return;
+    const target = elements.find((el) => el.id === elementId && !el.locked);
+    if (!target) return;
+    const normalized = ((rotationDeg % 360) + 360) % 360;
+    const now = Date.now();
+
+    let updated: CanvasElement;
+    if (target.type === 'stroke') {
+      const deltaDeg = normalized - target.transform.rotation;
+      const rad = (deltaDeg * Math.PI) / 180;
+      const pivot = {
+        x: (target.bbox[0] + target.bbox[2]) / 2,
+        y: (target.bbox[1] + target.bbox[3]) / 2,
+      };
+      const nextPoints = transformStrokePoints(target.points, pivot, 1, 1, rad, 0, 0);
+      const bbox = computePointsBBox(nextPoints, target.strokeOptions.size / 2);
+      updated = {
+        ...target,
+        points: nextPoints,
+        bbox,
+        transform: {
+          ...target.transform,
+          x: bbox[0],
+          y: bbox[1],
+          width: Math.max(1, bbox[2] - bbox[0]),
+          height: Math.max(1, bbox[3] - bbox[1]),
+          rotation: 0,
+        },
+        updatedAt: now,
+      };
+    } else {
+      updated = {
+        ...target,
+        transform: { ...target.transform, rotation: Math.round(normalized * 10) / 10 },
+        updatedAt: now,
+      };
+    }
+
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, [target], [updated], 'Rotate element'),
       get,
       set,
     );

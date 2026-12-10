@@ -4,6 +4,7 @@ import {
   Arrow,
   Circle,
   Ellipse,
+  Group,
   Image as KonvaImage,
   Layer,
   Line,
@@ -101,33 +102,43 @@ const AssetImageNode = React.memo(function AssetImageNode({
   const img = useHtmlImage(objectUrl);
   const dx = selected && dragOffset ? dragOffset.x : 0;
   const dy = selected && dragOffset ? dragOffset.y : 0;
+  const x = el.transform.x + dx;
+  const y = el.transform.y + dy;
+  const { width, height, rotation } = el.transform;
 
   return (
-    <>
+    <Group
+      x={x + width / 2}
+      y={y + height / 2}
+      offsetX={width / 2}
+      offsetY={height / 2}
+      rotation={rotation}
+      listening={false}
+    >
       {img && (
         <KonvaImage
           image={img}
-          x={el.transform.x + dx}
-          y={el.transform.y + dy}
-          width={el.transform.width}
-          height={el.transform.height}
+          x={0}
+          y={0}
+          width={width}
+          height={height}
           opacity={el.style.opacity}
           listening={false}
         />
       )}
       {selected && (
         <Rect
-          x={el.transform.x + dx - 3}
-          y={el.transform.y + dy - 3}
-          width={el.transform.width + 6}
-          height={el.transform.height + 6}
+          x={-3}
+          y={-3}
+          width={width + 6}
+          height={height + 6}
           stroke="#3b82f6"
           strokeWidth={1.5}
           dash={[5, 4]}
           listening={false}
         />
       )}
-    </>
+    </Group>
   );
 });
 
@@ -195,13 +206,24 @@ const TextElementNode = React.memo(function TextElementNode({
   const dx = selected && dragOffset ? dragOffset.x : 0;
   const dy = selected && dragOffset ? dragOffset.y : 0;
   const effectiveColor = resolveAdaptiveColor(el.style.strokeColor, lightCanvas);
+  const x = el.transform.x + dx;
+  const y = el.transform.y + dy;
+  const width = Math.max(40, el.transform.width);
+  const height = Math.max(28, el.transform.height);
 
   return (
-    <>
+    <Group
+      x={x + width / 2}
+      y={y + height / 2}
+      offsetX={width / 2}
+      offsetY={height / 2}
+      rotation={el.transform.rotation}
+      listening={false}
+    >
       <KonvaText
-        x={el.transform.x + dx}
-        y={el.transform.y + dy}
-        width={el.transform.width}
+        x={0}
+        y={0}
+        width={width}
         text={el.content}
         fontFamily={el.fontFamily}
         fontSize={el.fontSize}
@@ -214,10 +236,10 @@ const TextElementNode = React.memo(function TextElementNode({
       />
       {selected && (
         <Rect
-          x={el.transform.x + dx - 4}
-          y={el.transform.y + dy - 4}
-          width={Math.max(40, el.transform.width + 8)}
-          height={Math.max(28, el.transform.height + 8)}
+          x={-4}
+          y={-4}
+          width={width + 8}
+          height={height + 8}
           stroke={el.locked ? '#f59e0b' : '#3b82f6'}
           strokeWidth={1.5}
           dash={[5, 4]}
@@ -225,7 +247,7 @@ const TextElementNode = React.memo(function TextElementNode({
           listening={false}
         />
       )}
-    </>
+    </Group>
   );
 });
 
@@ -356,7 +378,7 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
   const dy = selected && dragOffset ? dragOffset.y : 0;
   const x = el.transform.x + dx;
   const y = el.transform.y + dy;
-  const { width, height } = el.transform;
+  const { width, height, rotation } = el.transform;
 
   const effectiveStroke = resolveAdaptiveColor(el.style.strokeColor, lightCanvas);
   const rawLabelColor = el.textColor ?? (el.shapeKind === 'sticky' ? '#1e293b' : '#f8fafc');
@@ -380,8 +402,8 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
   if (el.shapeKind === 'ellipse') {
     shapeBody = (
       <Ellipse
-        x={x + width / 2}
-        y={y + height / 2}
+        x={width / 2}
+        y={height / 2}
         radiusX={width / 2}
         radiusY={height / 2}
         {...commonProps}
@@ -390,46 +412,31 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
   } else if (el.shapeKind === 'diamond') {
     shapeBody = (
       <Line
-        points={[
-          x + width / 2,
-          y,
-          x + width,
-          y + height / 2,
-          x + width / 2,
-          y + height,
-          x,
-          y + height / 2,
-        ]}
+        points={[width / 2, 0, width, height / 2, width / 2, height, 0, height / 2]}
         closed
         {...commonProps}
       />
     );
   } else if (el.shapeKind === 'triangle') {
-    shapeBody = (
-      <Line
-        points={[x + width / 2, y, x + width, y + height, x, y + height]}
-        closed
-        {...commonProps}
-      />
-    );
+    shapeBody = <Line points={[width / 2, 0, width, height, 0, height]} closed {...commonProps} />;
   } else if (el.shapeKind === 'cylinder') {
     const ry = Math.min(12, height * 0.2);
     shapeBody = (
       <>
-        <Rect x={x} y={y + ry} width={width} height={Math.max(10, height - ry * 2)} {...commonProps} />
-        <Ellipse x={x + width / 2} y={y + height - ry} radiusX={width / 2} radiusY={ry} {...commonProps} />
-        <Ellipse x={x + width / 2} y={y + ry} radiusX={width / 2} radiusY={ry} {...commonProps} />
+        <Rect x={0} y={ry} width={width} height={Math.max(10, height - ry * 2)} {...commonProps} />
+        <Ellipse x={width / 2} y={height - ry} radiusX={width / 2} radiusY={ry} {...commonProps} />
+        <Ellipse x={width / 2} y={ry} radiusX={width / 2} radiusY={ry} {...commonProps} />
       </>
     );
   } else if (el.shapeKind === 'cloud') {
-    const d = `M ${x + width * 0.25} ${y + height * 0.78} C ${x + width * 0.05} ${y + height * 0.78}, ${x + width * 0.05} ${y + height * 0.38}, ${x + width * 0.25} ${y + height * 0.36} C ${x + width * 0.3} ${y + height * 0.1}, ${x + width * 0.65} ${y + height * 0.08}, ${x + width * 0.72} ${y + height * 0.32} C ${x + width * 0.94} ${y + height * 0.32}, ${x + width * 0.96} ${y + height * 0.78}, ${x + width * 0.75} ${y + height * 0.78} Z`;
+    const d = `M ${width * 0.25} ${height * 0.78} C ${width * 0.05} ${height * 0.78}, ${width * 0.05} ${height * 0.38}, ${width * 0.25} ${height * 0.36} C ${width * 0.3} ${height * 0.1}, ${width * 0.65} ${height * 0.08}, ${width * 0.72} ${height * 0.32} C ${width * 0.94} ${height * 0.32}, ${width * 0.96} ${height * 0.78}, ${width * 0.75} ${height * 0.78} Z`;
     shapeBody = <Path data={d} {...commonProps} />;
   } else if (el.shapeKind === 'line') {
-    shapeBody = <Line points={[x, y + height / 2, x + width, y + height / 2]} {...commonProps} />;
+    shapeBody = <Line points={[0, height / 2, width, height / 2]} {...commonProps} />;
   } else if (el.shapeKind === 'arrow') {
     shapeBody = (
       <Arrow
-        points={[x, y + height / 2, x + width, y + height / 2]}
+        points={[0, height / 2, width, height / 2]}
         stroke={effectiveStroke}
         fill={effectiveStroke}
         strokeWidth={Math.max(2, el.style.strokeWidth)}
@@ -442,20 +449,15 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
   } else if (el.shapeKind === 'swimlane') {
     shapeBody = (
       <>
-        <Rect x={x} y={y} width={width} height={height} cornerRadius={8} {...commonProps} />
-        <Line
-          points={[x, y + 32, x + width, y + 32]}
-          stroke={el.style.strokeColor}
-          strokeWidth={1}
-          listening={false}
-        />
+        <Rect x={0} y={0} width={width} height={height} cornerRadius={8} {...commonProps} />
+        <Line points={[0, 32, width, 32]} stroke={effectiveStroke} strokeWidth={1} listening={false} />
       </>
     );
   } else {
     shapeBody = (
       <Rect
-        x={x}
-        y={y}
+        x={0}
+        y={0}
         width={width}
         height={height}
         cornerRadius={el.style.cornerRadius ?? (el.shapeKind === 'rectangle' ? 2 : 10)}
@@ -465,13 +467,20 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
   }
 
   return (
-    <>
+    <Group
+      x={x + width / 2}
+      y={y + height / 2}
+      offsetX={width / 2}
+      offsetY={height / 2}
+      rotation={rotation}
+      listening={false}
+    >
       {shapeBody}
       {svgImg && (
         <KonvaImage
           image={svgImg}
-          x={x + width / 2 - 20}
-          y={y + 8}
+          x={width / 2 - 20}
+          y={8}
           width={40}
           height={40}
           listening={false}
@@ -479,8 +488,8 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
       )}
       {el.label && (
         <KonvaText
-          x={x + 8}
-          y={el.shapeKind === 'swimlane' ? y + 8 : svgImg ? y + 52 : y + height / 2 - 14}
+          x={8}
+          y={el.shapeKind === 'swimlane' ? 8 : svgImg ? 52 : height / 2 - 14}
           width={Math.max(20, width - 16)}
           text={el.label}
           fontSize={el.fontSize ?? 13}
@@ -493,16 +502,16 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
       )}
       {showPorts && (
         <>
-          <Circle x={x + width / 2} y={y} radius={4} fill="#38bdf8" listening={false} />
-          <Circle x={x + width} y={y + height / 2} radius={4} fill="#38bdf8" listening={false} />
-          <Circle x={x + width / 2} y={y + height} radius={4} fill="#38bdf8" listening={false} />
-          <Circle x={x} y={y + height / 2} radius={4} fill="#38bdf8" listening={false} />
+          <Circle x={width / 2} y={0} radius={4} fill="#38bdf8" listening={false} />
+          <Circle x={width} y={height / 2} radius={4} fill="#38bdf8" listening={false} />
+          <Circle x={width / 2} y={height} radius={4} fill="#38bdf8" listening={false} />
+          <Circle x={0} y={height / 2} radius={4} fill="#38bdf8" listening={false} />
         </>
       )}
       {selected && (
         <Rect
-          x={x - 4}
-          y={y - 4}
+          x={-4}
+          y={-4}
           width={width + 8}
           height={height + 8}
           stroke={el.locked ? '#f59e0b' : '#3b82f6'}
@@ -511,7 +520,7 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
           listening={false}
         />
       )}
-    </>
+    </Group>
   );
 });
 
@@ -681,11 +690,28 @@ interface ResizeRect {
   height: number;
 }
 
-function getResizeHandles(box: ResizeRect): Array<{ id: ResizeHandleId; x: number; y: number; cursor: string }> {
+function rotatePointAround(pt: Point2D, center: Point2D, deg: number): Point2D {
+  if (!deg) return pt;
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = pt.x - center.x;
+  const dy = pt.y - center.y;
+  return {
+    x: center.x + dx * cos - dy * sin,
+    y: center.y + dx * sin + dy * cos,
+  };
+}
+
+function getResizeHandles(
+  box: ResizeRect,
+  rotationDeg = 0,
+): Array<{ id: ResizeHandleId; x: number; y: number; cursor: string }> {
   const { x, y, width, height } = box;
   const mx = x + width / 2;
   const my = y + height / 2;
-  return [
+  const center = { x: mx, y: my };
+  const raw: Array<{ id: ResizeHandleId; x: number; y: number; cursor: string }> = [
     { id: 'nw', x, y, cursor: 'nwse-resize' },
     { id: 'n', x: mx, y, cursor: 'ns-resize' },
     { id: 'ne', x: x + width, y, cursor: 'nesw-resize' },
@@ -695,6 +721,10 @@ function getResizeHandles(box: ResizeRect): Array<{ id: ResizeHandleId; x: numbe
     { id: 'sw', x, y: y + height, cursor: 'nesw-resize' },
     { id: 'w', x, y: my, cursor: 'ew-resize' },
   ];
+  return raw.map((h) => {
+    const r = rotatePointAround({ x: h.x, y: h.y }, center, rotationDeg);
+    return { ...h, x: r.x, y: r.y };
+  });
 }
 
 function computeResizedRect(
@@ -736,6 +766,7 @@ export function InkCanvas() {
   const [eraserCursor, setEraserCursor] = useState<Point2D | null>(null);
   const [dragOffset, setDragOffset] = useState<Point2D | null>(null);
   const [resizePreview, setResizePreview] = useState<{ elementId: string; rect: ResizeRect } | null>(null);
+  const [rotatePreview, setRotatePreview] = useState<{ elementId: string; rotation: number } | null>(null);
   const [hoverResizeCursor, setHoverResizeCursor] = useState<string | null>(null);
   const [textDraft, setTextDraft] = useState<string>('');
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
@@ -780,6 +811,7 @@ export function InkCanvas() {
   const updateTextContent = useCanvasStore((s) => s.updateTextContent);
   const discardEmptyText = useCanvasStore((s) => s.discardEmptyText);
   const resizeElement = useCanvasStore((s) => s.resizeElement);
+  const setElementRotation = useCanvasStore((s) => s.setElementRotation);
   const addBasicShape = useCanvasStore((s) => s.addBasicShape);
   const addConnector = useCanvasStore((s) => s.addConnector);
   const addFrame = useCanvasStore((s) => s.addFrame);
@@ -830,6 +862,10 @@ export function InkCanvas() {
     handle: ResizeHandleId;
     startPointer: Point2D;
     startRect: ResizeRect;
+  } | null>(null);
+  const rotateDragRef = useRef<{
+    elementId: string;
+    center: Point2D;
   } | null>(null);
   const panStartRef = useRef<{ screen: Point2D; camera: { x: number; y: number } } | null>(null);
   const pinchStartRef = useRef<{
@@ -924,10 +960,31 @@ export function InkCanvas() {
     };
   }, [dragOffset, resizableElement, resizePreview]);
 
+  const activeResizableRotation = useMemo(() => {
+    if (!resizableElement) return 0;
+    if (rotatePreview && rotatePreview.elementId === resizableElement.id) {
+      return rotatePreview.rotation;
+    }
+    return resizableElement.transform.rotation;
+  }, [resizableElement, rotatePreview]);
+
   const resizeHandles = useMemo(
-    () => (resizableBox ? getResizeHandles(resizableBox) : []),
-    [resizableBox],
+    () => (resizableBox ? getResizeHandles(resizableBox, activeResizableRotation) : []),
+    [activeResizableRotation, resizableBox],
   );
+
+  const rotateHandlePos = useMemo<Point2D | null>(() => {
+    if (!resizableBox) return null;
+    const center = {
+      x: resizableBox.x + resizableBox.width / 2,
+      y: resizableBox.y + resizableBox.height / 2,
+    };
+    return rotatePointAround(
+      { x: center.x, y: resizableBox.y - 26 / camera.zoom },
+      center,
+      activeResizableRotation,
+    );
+  }, [activeResizableRotation, camera.zoom, resizableBox]);
 
   // Viewport frustum culling via RBush spatial index (always keep connectors & frames visible)
   const visibleElements = useMemo(() => {
@@ -1218,7 +1275,25 @@ export function InkCanvas() {
     }
 
     if (activeTool === 'select') {
-      // 1. Check corner/edge resize handles FIRST for direct box resizing!
+      // 1a. Check interactive Rotation Handle FIRST!
+      if (resizableElement && resizableBox && rotateHandlePos) {
+        const rotHitRadius = 13 / camera.zoom;
+        if (Math.hypot(rotateHandlePos.x - worldPt.x, rotateHandlePos.y - worldPt.y) <= rotHitRadius) {
+          activeDrawPointerIdRef.current = e.pointerId;
+          const center = {
+            x: resizableBox.x + resizableBox.width / 2,
+            y: resizableBox.y + resizableBox.height / 2,
+          };
+          rotateDragRef.current = { elementId: resizableElement.id, center };
+          setRotatePreview({
+            elementId: resizableElement.id,
+            rotation: resizableElement.transform.rotation,
+          });
+          return;
+        }
+      }
+
+      // 1b. Check corner/edge resize handles for direct box resizing!
       if (resizableElement && resizableBox) {
         const handleHitRadius = 11 / camera.zoom;
         const hitHandle = resizeHandles.find(
@@ -1317,6 +1392,18 @@ export function InkCanvas() {
 
     const worldPt = screenToWorld(screenPt, camera);
 
+    // Active drag rotation around figure center (hold Shift to snap 15° increments)
+    if (rotateDragRef.current && activeDrawPointerIdRef.current === e.pointerId) {
+      const { elementId, center } = rotateDragRef.current;
+      let angleDeg = (Math.atan2(worldPt.y - center.y, worldPt.x - center.x) * 180) / Math.PI + 90;
+      angleDeg = ((angleDeg % 360) + 360) % 360;
+      if (e.shiftKey) {
+        angleDeg = Math.round(angleDeg / 15) * 15;
+      }
+      setRotatePreview({ elementId, rotation: Math.round(angleDeg) });
+      return;
+    }
+
     // Active corner/edge resize dragging
     if (resizeDragRef.current && activeDrawPointerIdRef.current === e.pointerId) {
       const { elementId, handle, startPointer, startRect } = resizeDragRef.current;
@@ -1333,13 +1420,20 @@ export function InkCanvas() {
       return;
     }
 
-    // Hover cursor feedback over corner/edge resize handles
-    if (activeTool === 'select' && !dragSelectStartRef.current && !marqueeDraft && resizeHandles.length > 0) {
-      const hitRadius = 11 / camera.zoom;
-      const hovered = resizeHandles.find(
-        (h) => Math.hypot(h.x - worldPt.x, h.y - worldPt.y) <= hitRadius,
-      );
-      setHoverResizeCursor(hovered ? hovered.cursor : null);
+    // Hover cursor feedback over rotation knob and corner/edge resize handles
+    if (activeTool === 'select' && !dragSelectStartRef.current && !marqueeDraft) {
+      const hitRadius = 12 / camera.zoom;
+      if (
+        rotateHandlePos &&
+        Math.hypot(rotateHandlePos.x - worldPt.x, rotateHandlePos.y - worldPt.y) <= hitRadius
+      ) {
+        setHoverResizeCursor('grab');
+      } else {
+        const hovered = resizeHandles.find(
+          (h) => Math.hypot(h.x - worldPt.x, h.y - worldPt.y) <= hitRadius,
+        );
+        setHoverResizeCursor(hovered ? hovered.cursor : null);
+      }
     } else if (hoverResizeCursor) {
       setHoverResizeCursor(null);
     }
@@ -1430,7 +1524,14 @@ export function InkCanvas() {
     if (activeDrawPointerIdRef.current === pointerId) {
       activeDrawPointerIdRef.current = null;
 
-      if (resizeDragRef.current) {
+      if (rotateDragRef.current) {
+        const preview = rotatePreview;
+        rotateDragRef.current = null;
+        setRotatePreview(null);
+        if (!cancelled && preview) {
+          setElementRotation(preview.elementId, preview.rotation);
+        }
+      } else if (resizeDragRef.current) {
         const preview = resizePreview;
         resizeDragRef.current = null;
         setResizePreview(null);
@@ -1622,19 +1723,28 @@ export function InkCanvas() {
         {/* Layer 1: Committed Frames, Shapes, Connectors, Strokes, Text, Images */}
         <Layer listening={false}>
           {visibleElements.map((rawEl) => {
-            const el =
-              resizePreview && resizePreview.elementId === rawEl.id
-                ? {
-                    ...rawEl,
-                    transform: {
-                      ...rawEl.transform,
-                      x: resizePreview.rect.x,
-                      y: resizePreview.rect.y,
-                      width: resizePreview.rect.width,
-                      height: resizePreview.rect.height,
-                    },
-                  }
-                : rawEl;
+            let el = rawEl;
+            if (resizePreview && resizePreview.elementId === rawEl.id) {
+              el = {
+                ...el,
+                transform: {
+                  ...el.transform,
+                  x: resizePreview.rect.x,
+                  y: resizePreview.rect.y,
+                  width: resizePreview.rect.width,
+                  height: resizePreview.rect.height,
+                },
+              };
+            }
+            if (rotatePreview && rotatePreview.elementId === rawEl.id) {
+              el = {
+                ...el,
+                transform: {
+                  ...el.transform,
+                  rotation: rotatePreview.rotation,
+                },
+              };
+            }
             const isSel = selectedSet.has(el.id);
             const effectiveDrag =
               resizePreview && resizePreview.elementId === el.id ? null : dragOffset;
@@ -1717,25 +1827,62 @@ export function InkCanvas() {
             listening={false}
             perfectDrawEnabled={false}
           />
-          {resizableBox &&
-            activeTool === 'select' &&
-            resizeHandles.map((h) => {
-              const hs = 9 / camera.zoom;
-              return (
-                <Rect
-                  key={`rh-${h.id}`}
-                  x={h.x - hs / 2}
-                  y={h.y - hs / 2}
-                  width={hs}
-                  height={hs}
-                  fill="#ffffff"
-                  stroke="#2563eb"
-                  strokeWidth={1.6 / camera.zoom}
-                  cornerRadius={2 / camera.zoom}
-                  listening={false}
-                />
-              );
-            })}
+          {resizableBox && activeTool === 'select' && (
+            <>
+              {rotateHandlePos && resizeHandles[1] && (
+                <>
+                  <Line
+                    points={[
+                      resizeHandles[1].x,
+                      resizeHandles[1].y,
+                      rotateHandlePos.x,
+                      rotateHandlePos.y,
+                    ]}
+                    stroke="#3b82f6"
+                    strokeWidth={1.5 / camera.zoom}
+                    listening={false}
+                  />
+                  <Circle
+                    x={rotateHandlePos.x}
+                    y={rotateHandlePos.y}
+                    radius={6 / camera.zoom}
+                    fill="#ffffff"
+                    stroke="#2563eb"
+                    strokeWidth={1.8 / camera.zoom}
+                    listening={false}
+                  />
+                  {rotatePreview && (
+                    <KonvaText
+                      x={rotateHandlePos.x + 10 / camera.zoom}
+                      y={rotateHandlePos.y - 8 / camera.zoom}
+                      text={`${Math.round(rotatePreview.rotation)}°`}
+                      fontSize={12 / camera.zoom}
+                      fontStyle="bold"
+                      fill="#60a5fa"
+                      listening={false}
+                    />
+                  )}
+                </>
+              )}
+              {resizeHandles.map((h) => {
+                const hs = 9 / camera.zoom;
+                return (
+                  <Rect
+                    key={`rh-${h.id}`}
+                    x={h.x - hs / 2}
+                    y={h.y - hs / 2}
+                    width={hs}
+                    height={hs}
+                    fill="#ffffff"
+                    stroke="#2563eb"
+                    strokeWidth={1.6 / camera.zoom}
+                    cornerRadius={2 / camera.zoom}
+                    listening={false}
+                  />
+                );
+              })}
+            </>
+          )}
           {marqueeDraft && (
             <Rect
               x={Math.min(marqueeDraft.start.x, marqueeDraft.end.x)}

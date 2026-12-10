@@ -102,10 +102,14 @@ export function exportElementsToSvg(
         `<text x="${el.transform.x}" y="${el.transform.y}" fill="${escapeXml(el.style.strokeColor)}" font-size="${el.fontSize}" font-weight="${el.fontWeight}" font-family="${escapeXml(el.fontFamily)}" opacity="${el.style.opacity}">${tspans}</text>`,
       );
     } else if (el.type === 'shape') {
-      const { x, y, width, height } = el.transform;
+      const { x, y, width, height, rotation } = el.transform;
       const fill = el.style.fillColor || 'none';
       const stroke = el.style.strokeColor;
       const sw = el.style.strokeWidth;
+      const rotAttr = rotation
+        ? ` transform="rotate(${rotation} ${x + width / 2} ${y + height / 2})"`
+        : '';
+      if (rotAttr) parts.push(`<g${rotAttr}>`);
       if (el.shapeKind === 'ellipse') {
         parts.push(
           `<ellipse cx="${x + width / 2}" cy="${y + height / 2}" rx="${width / 2}" ry="${height / 2}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}" stroke-width="${sw}" opacity="${el.style.opacity}" />`,
@@ -126,6 +130,7 @@ export function exportElementsToSvg(
           `<text x="${x + width / 2}" y="${y + height / 2 + 5}" text-anchor="middle" fill="${escapeXml(el.textColor ?? '#f8fafc')}" font-size="${el.fontSize ?? 14}" font-family="Inter, sans-serif">${escapeXml(el.label)}</text>`,
         );
       }
+      if (rotAttr) parts.push('</g>');
     } else if (el.type === 'connector') {
       const pts = [el.startBinding.fallbackPoint, ...el.waypoints, el.endBinding.fallbackPoint];
       const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x},${p.y}`).join(' ');
