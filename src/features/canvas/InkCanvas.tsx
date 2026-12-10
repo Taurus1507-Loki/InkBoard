@@ -63,8 +63,10 @@ import {
   RADIAL_FIGURE_SUBS,
   RADIAL_OUTER_R,
   RADIAL_SLICES,
+  computeColorSubIndex,
   computeFigureSubIndex,
   computeRadialSliceIndex,
+  getRadialColorSubs,
 } from './radialMenuConfig';
 
 function useHtmlImage(src: string | null): HTMLImageElement | null {
@@ -839,14 +841,14 @@ export function InkCanvas() {
     anchorScreen: Point2D;
     currentScreen: Point2D;
     anchorWorld: Point2D;
-    figuresExpanded: boolean;
+    expandedSub: 'figures' | 'colors' | null;
   } | null>(null);
   const radialMenuRef = useRef<{
     pointerId: number;
     anchorScreen: Point2D;
     currentScreen: Point2D;
     anchorWorld: Point2D;
-    figuresExpanded: boolean;
+    expandedSub: 'figures' | 'colors' | null;
   } | null>(null);
 
   const theme = useThemeStore((s) => s.theme);
@@ -874,7 +876,10 @@ export function InkCanvas() {
   const setCamera = useCanvasStore((s) => s.setCamera);
   const setStoreStageSize = useCanvasStore((s) => s.setStageSize);
   const setActiveTool = useCanvasStore((s) => s.setActiveTool);
+  const setInkColor = useCanvasStore((s) => s.setInkColor);
   const setSelectedIds = useCanvasStore((s) => s.setSelectedIds);
+  const recolorSelected = useCanvasStore((s) => s.recolorSelected);
+  const deleteSelected = useCanvasStore((s) => s.deleteSelected);
   const setEditingTextId = useCanvasStore((s) => s.setEditingTextId);
   const openCodeDiagramModal = useCanvasStore((s) => s.openCodeDiagramModal);
   const commitStroke = useCanvasStore((s) => s.commitStroke);
@@ -1306,6 +1311,7 @@ export function InkCanvas() {
     }
 
     // Right-click & hold opens the Radial Tool Meter right under the cursor!
+    // If right-clicking directly on an unselected figure/text/line/stroke, auto-select it so Delete & Color work immediately!
     if (e.button === 2 && e.pointerType === 'mouse') {
       e.preventDefault();
       try {
@@ -1313,12 +1319,17 @@ export function InkCanvas() {
       } catch {
         // Synthetic pointer events
       }
+      const anchorWorld = screenToWorld(screenPt, camera);
+      const hitOnRightClick = hitTestTopElement(anchorWorld);
+      if (hitOnRightClick && !selectedSet.has(hitOnRightClick.id)) {
+        setSelectedIds([hitOnRightClick.parentId ?? hitOnRightClick.id]);
+      }
       const nextRadial = {
         pointerId: e.pointerId,
         anchorScreen: screenPt,
         currentScreen: screenPt,
-        anchorWorld: screenToWorld(screenPt, camera),
-        figuresExpanded: false,
+        anchorWorld,
+        expandedSub: null as 'figures' | 'colors' | null,
       };
       radialMenuRef.current = nextRadial;
       setRadialMenu(nextRadial);
@@ -1569,18 +1580,24 @@ export function InkCanvas() {
       const dist = Math.hypot(dx, dy);
       const innerIdx = computeRadialSliceIndex(dx, dy, RADIAL_SLICES.length, RADIAL_DEAD_ZONE);
       const innerId = innerIdx !== null ? RADIAL_SLICES[innerIdx]?.id : null;
-      let nextFiguresExpanded = prev.figuresExpanded;
+      let nextSub: 'figures' | 'colors' | null = prev.expandedSub;
       if (innerId === 'figures') {
-        nextFiguresExpanded = true;
+        nextSub = 'figures';
+      } else if (innerId === 'colors') {
+        nextSub = 'colors';
       } else if (dist >= RADIAL_DEAD_ZONE && dist < RADIAL_OUTER_R && innerId !== null) {
-        nextFiguresExpanded = false;
-      } else if (dist >= RADIAL_OUTER_R && prev.figuresExpanded && computeFigureSubIndex(dx, dy) === null) {
-        nextFiguresExpanded = false;
+        nextSub = null;
+      } else if (dist >= RADIAL_OUTER_R) {
+        if (prev.expandedSub === 'figures' && computeFigureSubIndex(dx, dy) === null) {
+          nextSub = null;
+        } else if (prev.expandedSub === 'colors' && computeColorSubIndex(dx, dy) === null) {
+          nextSub = null;
+        }
       }
       const updated = {
         ...prev,
         currentScreen: screenPt,
-        figuresExpanded: nextFiguresExpanded,
+        expandedSub: nextSub,
       };
       radialMenuRef.current = updated;
       setRadialMenu(updated);
@@ -1782,8 +1799,20 @@ export function InkCanvas() {
         setActiveTool('rect');
         return;
       }
-      if (actionId === 'undo') {
-        undo();
+      if (actionId === 'colors') {
+        const defaultColor = lightCanvas ? '#0f172a' : '#f8fafc';
+        setInkColor(defaultColor);
+        if (useCanvasStore.getState().selectedIds.length > 0) {
+          recolorSelected(defaultColor);
+        }
+        return;
+      }
+      if (actionId === 'delete-or-undo') {
+        if (useCanvasStore.getState().selectedIds.length > 0) {
+          deleteSelected();
+        } else {
+          undo();
+        }
         return;
       }
       if (actionId === 'paste') {
@@ -1809,7 +1838,7 @@ export function InkCanvas() {
         }
       }
     },
-    [addTextAt, pasteClipboard, setActiveTool, showToast, undo],
+    [addTextAt, deleteSelected, lightCanvas, pasteClipboard, recolorSelected, setActiveTool, setInkColor, showToast, undo],
   );
 
   const finishPointerInteraction = (pointerId: number, cancelled: boolean) => {
@@ -1820,9 +1849,18 @@ export function InkCanvas() {
       if (!cancelled) {
         const dx = rm.currentScreen.x - rm.anchorScreen.x;
         const dy = rm.currentScreen.y - rm.anchorScreen.y;
-        const subIdx = rm.figuresExpanded ? computeFigureSubIndex(dx, dy) : null;
-        if (subIdx !== null) {
-          setActiveTool(RADIAL_FIGURE_SUBS[subIdx]!.tool);
+        const subFigIdx = rm.expandedSub === 'figures' ? computeFigureSubIndex(dx, dy) : null;
+        const subColIdx = rm.expandedSub === 'colors' ? computeColorSubIndex(dx, dy) : null;
+        if (subFigIdx !== null) {
+          setActiveTool(RADIAL_FIGURE_SUBS[subFigIdx]!.tool);
+        } else if (subColIdx !== null) {
+          const picked = getRadialColorSubs(lightCanvas)[subColIdx];
+          if (picked) {
+            setInkColor(picked.color);
+            if (useCanvasStore.getState().selectedIds.length > 0) {
+              recolorSelected(picked.color);
+            }
+          }
         } else {
           const idx = computeRadialSliceIndex(dx, dy, RADIAL_SLICES.length);
           if (idx !== null) {
@@ -2486,7 +2524,10 @@ export function InkCanvas() {
           stageWidth={stageSize.width}
           stageHeight={stageSize.height}
           activeTool={activeTool}
-          figuresExpanded={radialMenu.figuresExpanded}
+          activeColor={effectiveInkColor}
+          lightCanvas={lightCanvas}
+          hasSelection={selectedIds.length > 0}
+          expandedSub={radialMenu.expandedSub}
         />
       )}
 

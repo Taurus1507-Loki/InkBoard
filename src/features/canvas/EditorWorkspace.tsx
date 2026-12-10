@@ -158,13 +158,30 @@ const TEXT_LETTER_SPACING_OPTIONS = [
   { label: 'AV +4', value: 4 },
 ];
 
-const TEXT_HIGHLIGHT_OPTIONS = [
-  { label: 'No highlight', value: 'transparent' },
-  { label: 'Yellow highlight', value: 'rgba(250, 204, 21, 0.28)' },
-  { label: 'Blue highlight', value: 'rgba(59, 130, 246, 0.25)' },
-  { label: 'Green highlight', value: 'rgba(132, 204, 22, 0.25)' },
-  { label: 'Pink highlight', value: 'rgba(236, 72, 153, 0.25)' },
-];
+function getTextHighlightOptions(lightCanvas: boolean) {
+  return [
+    { label: 'No highlight', value: 'transparent' },
+    {
+      label: lightCanvas ? 'Black highlight' : 'White highlight',
+      value: lightCanvas ? 'rgba(15, 23, 42, 0.16)' : 'rgba(248, 250, 252, 0.22)',
+    },
+    { label: 'Red highlight', value: 'rgba(239, 68, 68, 0.28)' },
+    { label: 'Green highlight', value: 'rgba(132, 204, 22, 0.26)' },
+    { label: 'Yellow highlight', value: 'rgba(250, 204, 21, 0.28)' },
+    { label: 'Blue highlight', value: 'rgba(59, 130, 246, 0.26)' },
+    { label: 'Pink highlight', value: 'rgba(236, 72, 153, 0.28)' },
+  ];
+}
+
+function hexToHighlightRgba(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 'rgba(59, 130, 246, 0.28)';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some((n) => Number.isNaN(n))) return 'rgba(59, 130, 246, 0.28)';
+  return `rgba(${r}, ${g}, ${b}, 0.3)`;
+}
 
 export function EditorWorkspace() {
   const { fileId } = useParams();
@@ -1689,7 +1706,7 @@ export function EditorWorkspace() {
                     aria-label="Text highlight palette"
                     className="absolute left-0 top-9 z-40 flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-float)]"
                   >
-                    {TEXT_HIGHLIGHT_OPTIONS.map((hl) => {
+                    {getTextHighlightOptions(lightCanvas).map((hl) => {
                       const active = currentTextHighlight === hl.value;
                       return (
                         <button
@@ -1715,6 +1732,24 @@ export function EditorWorkspace() {
                         </button>
                       );
                     })}
+                    <label
+                      title="Custom highlight color"
+                      className="relative flex h-5 w-5 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[var(--border-strong)]"
+                      style={{
+                        background:
+                          'conic-gradient(from 0deg, #ef4444, #84cc16, #facc15, #ec4899, #3b82f6, #ef4444)',
+                      }}
+                    >
+                      <input
+                        type="color"
+                        aria-label="Custom highlight color picker"
+                        defaultValue="#facc15"
+                        onChange={(e) =>
+                          updateTextFormatting({ backgroundColor: hexToHighlightRgba(e.target.value) })
+                        }
+                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      />
+                    </label>
                   </div>
                 )}
               </div>

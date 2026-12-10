@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   RADIAL_FIGURE_SUBS,
   RADIAL_SLICES,
+  computeColorSubIndex,
   computeFigureSubIndex,
   computeRadialSliceIndex,
+  getRadialColorSubs,
 } from '@/features/canvas/radialMenuConfig';
 import {
   INK_PRESETS,
@@ -279,29 +281,35 @@ describe('CommandHistory undo/redo transactions', () => {
     expect(countWords('one two   three\nfour')).toBe(4);
   });
 
-  it('maps right-click radial meter cursor angles to all 9 slices, figure sub-arc, and center cancel zone', () => {
+  it('maps right-click radial meter cursor angles to all 10 slices, figure & color sub-arcs, and center cancel zone', () => {
     // Center dead-zone cancels cleanly
     expect(computeRadialSliceIndex(5, 5)).toBeNull();
     // 12 o'clock (0°) -> Handwriting (pen)
     expect(RADIAL_SLICES[computeRadialSliceIndex(0, -60)!]?.id).toBe('pen');
-    // 40° -> Text
-    expect(RADIAL_SLICES[computeRadialSliceIndex(40, -50)!]?.id).toBe('text');
-    // 80° -> Eraser
-    expect(RADIAL_SLICES[computeRadialSliceIndex(60, -10)!]?.id).toBe('eraser');
-    // 160° -> Paste
-    expect(RADIAL_SLICES[computeRadialSliceIndex(20, 60)!]?.id).toBe('paste');
-    // 280° (left/up-left) -> Figures
-    expect(RADIAL_SLICES[computeRadialSliceIndex(-60, -10)!]?.id).toBe('figures');
-    // 320° -> Undo
-    expect(RADIAL_SLICES[computeRadialSliceIndex(-40, -50)!]?.id).toBe('undo');
+    // 36° -> Text
+    expect(RADIAL_SLICES[computeRadialSliceIndex(35, -50)!]?.id).toBe('text');
+    // 72° -> Eraser
+    expect(RADIAL_SLICES[computeRadialSliceIndex(60, -18)!]?.id).toBe('eraser');
+    // 108° -> Colors
+    expect(RADIAL_SLICES[computeRadialSliceIndex(60, 18)!]?.id).toBe('colors');
+    // 180° -> Paste
+    expect(RADIAL_SLICES[computeRadialSliceIndex(0, 60)!]?.id).toBe('paste');
+    // 288° -> Figures
+    expect(RADIAL_SLICES[computeRadialSliceIndex(-60, -18)!]?.id).toBe('figures');
+    // 324° -> Delete / Undo
+    expect(RADIAL_SLICES[computeRadialSliceIndex(-35, -50)!]?.id).toBe('delete-or-undo');
 
-    // Outer Figure sub-arc (dist >= 114): Rect, Circle, Arrow, Line, Diamond, Triangle
-    expect(computeFigureSubIndex(-60, -10)).toBeNull(); // Inside inner ring
-    const leftOuter = computeFigureSubIndex(-140, 0);
+    // Outer Figure sub-arc (dist >= 122)
+    expect(computeFigureSubIndex(-60, -10)).toBeNull();
+    const leftOuter = computeFigureSubIndex(-150, 0);
     expect(leftOuter).not.toBeNull();
-    expect(RADIAL_FIGURE_SUBS[leftOuter!]?.tool).toBe('connector'); // Arrow at 270°
-    const topLeftOuter = computeFigureSubIndex(-40, -140);
-    expect(topLeftOuter).not.toBeNull();
-    expect(RADIAL_FIGURE_SUBS[topLeftOuter!]?.tool).toBe('triangle');
+    expect(RADIAL_FIGURE_SUBS[leftOuter!]?.tool).toBe('connector');
+
+    // Outer Color sub-arc (dist >= 122) adapts Black/White by canvas theme
+    expect(computeColorSubIndex(60, 10)).toBeNull();
+    const rightTopOuter = computeColorSubIndex(110, -100);
+    expect(rightTopOuter).not.toBeNull();
+    expect(getRadialColorSubs(false)[rightTopOuter!]?.name).toBe('White');
+    expect(getRadialColorSubs(true)[rightTopOuter!]?.name).toBe('Black');
   });
 });
