@@ -85,6 +85,10 @@ export function computeConnectorPoints(
     return [start, end];
   }
   if (routing === 'elbow') {
+    // Collapse near-aligned endpoints to a crisp straight segment with no middle kink
+    if (Math.abs(end.y - start.y) < 4 || Math.abs(end.x - start.x) < 4) {
+      return [start, end];
+    }
     const midX = (start.x + end.x) / 2;
     const midY = (start.y + end.y) / 2;
     if (Math.abs(end.x - start.x) >= Math.abs(end.y - start.y)) {

@@ -1240,7 +1240,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
         strokeColor: extra?.strokeColor ?? (isSticky ? '#eab308' : inkColor),
         fillColor:
           extra?.fillColor ??
-          (isSticky ? '#fef08a' : kind === 'swimlane' ? 'rgba(100,116,139,0.08)' : 'rgba(37, 99, 235, 0.16)'),
+          (isSticky ? '#fef08a' : kind === 'swimlane' ? 'rgba(100,116,139,0.08)' : 'transparent'),
         strokeWidth: 2,
         opacity: 1,
         cornerRadius: kind === 'rounded-rect' || kind === 'sticky' ? 10 : 4,
@@ -1257,8 +1257,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     return shape.id;
   },
 
-  addConnector: (startBinding, endBinding, routing = 'elbow') => {
-    const { file, activePageId, elements } = get();
+  addConnector: (startBinding, endBinding, routing = 'straight') => {
+    const { file, activePageId, elements, inkColor } = get();
     if (!file || !activePageId) return null;
     const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
     const now = Date.now();
@@ -1280,7 +1280,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       locked: false,
       visible: true,
       transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0, scaleX: 1, scaleY: 1 },
-      style: { strokeColor: '#94a3b8', fillColor: 'transparent', strokeWidth: 2, opacity: 1 },
+      style: { strokeColor: inkColor, fillColor: 'transparent', strokeWidth: 2.5, opacity: 1 },
       createdAt: now,
       updatedAt: now,
     };

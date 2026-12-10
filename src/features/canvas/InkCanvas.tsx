@@ -528,10 +528,12 @@ const ConnectorElementNode = React.memo(function ConnectorElementNode({
   el,
   elementsById,
   selected,
+  lightCanvas,
 }: {
   el: ConnectorElement;
   elementsById: Map<string, CanvasElement>;
   selected: boolean;
+  lightCanvas: boolean;
 }) {
   const { start, end } = resolveConnectorEndpoints(el, elementsById);
   const pts = computeConnectorPoints(start, end, el.routing, el.waypoints);
@@ -540,14 +542,17 @@ const ConnectorElementNode = React.memo(function ConnectorElementNode({
     x: (start.x + end.x) / 2,
     y: (start.y + end.y) / 2,
   };
+  const strokeColor = selected
+    ? '#60a5fa'
+    : resolveAdaptiveColor(el.style.strokeColor, lightCanvas);
 
   return (
     <>
       {el.endArrow !== 'none' ? (
         <Arrow
           points={flatPts}
-          stroke={selected ? '#60a5fa' : el.style.strokeColor}
-          fill={selected ? '#60a5fa' : el.style.strokeColor}
+          stroke={strokeColor}
+          fill={strokeColor}
           strokeWidth={selected ? el.style.strokeWidth + 1 : el.style.strokeWidth}
           dash={el.style.dash}
           pointerLength={10}
@@ -558,7 +563,7 @@ const ConnectorElementNode = React.memo(function ConnectorElementNode({
       ) : (
         <Line
           points={flatPts}
-          stroke={selected ? '#60a5fa' : el.style.strokeColor}
+          stroke={strokeColor}
           strokeWidth={selected ? el.style.strokeWidth + 1 : el.style.strokeWidth}
           dash={el.style.dash}
           opacity={el.style.opacity}
@@ -1570,6 +1575,16 @@ export function InkCanvas() {
         setConnectorDraft(null);
         if (!cancelled) {
           const targetShape = findTargetShapeForPort(draft.endPoint);
+          const startPt = draft.startBinding.fallbackPoint;
+          let snappedEnd = draft.endPoint;
+          // Snap nearly horizontal/vertical free arrows perfectly straight
+          if (!targetShape) {
+            if (Math.abs(snappedEnd.y - startPt.y) < 10) {
+              snappedEnd = { x: snappedEnd.x, y: startPt.y };
+            } else if (Math.abs(snappedEnd.x - startPt.x) < 10) {
+              snappedEnd = { x: startPt.x, y: snappedEnd.y };
+            }
+          }
           const endBinding: ConnectorBinding = targetShape
             ? (() => {
                 const nearest = findNearestPort(targetShape, draft.endPoint);
@@ -1579,8 +1594,10 @@ export function InkCanvas() {
                   fallbackPoint: nearest.point,
                 };
               })()
-            : { elementId: null, portId: null, fallbackPoint: draft.endPoint };
-          addConnector(draft.startBinding, endBinding, 'elbow');
+            : { elementId: null, portId: null, fallbackPoint: snappedEnd };
+          const routing =
+            draft.startBinding.elementId && endBinding.elementId ? 'elbow' : 'straight';
+          addConnector(draft.startBinding, endBinding, routing);
         }
       } else if (activeTool === 'frame' && shapeDraft) {
         const d = shapeDraft;
@@ -1800,6 +1817,7 @@ export function InkCanvas() {
                   el={el}
                   elementsById={liveElementsById}
                   selected={isSel}
+                  lightCanvas={lightCanvas}
                 />
               );
             }
@@ -1905,7 +1923,7 @@ export function InkCanvas() {
               stroke={effectiveInkColor}
               strokeWidth={2 / camera.zoom}
               dash={[6 / camera.zoom, 4 / camera.zoom]}
-              fill="rgba(37, 99, 235, 0.1)"
+              fill="transparent"
               listening={false}
             />
           )}
@@ -1917,9 +1935,9 @@ export function InkCanvas() {
                 connectorDraft.endPoint.x,
                 connectorDraft.endPoint.y,
               ]}
-              stroke="#38bdf8"
-              fill="#38bdf8"
-              strokeWidth={2 / camera.zoom}
+              stroke={effectiveInkColor}
+              fill={effectiveInkColor}
+              strokeWidth={2.5 / camera.zoom}
               dash={[5 / camera.zoom, 4 / camera.zoom]}
               pointerLength={10}
               pointerWidth={8}
