@@ -183,6 +183,15 @@ function hexToHighlightRgba(hex: string): string {
   return `rgba(${r}, ${g}, ${b}, 0.3)`;
 }
 
+const STICKY_NOTE_SWATCHES = [
+  { name: 'Yellow', color: '#fef08a' },
+  { name: 'Mint', color: '#bbf7d0' },
+  { name: 'Sky', color: '#bae6fd' },
+  { name: 'Pink', color: '#fbcfe8' },
+  { name: 'Lavender', color: '#e9d5ff' },
+  { name: 'Peach', color: '#fed7aa' },
+];
+
 export function EditorWorkspace() {
   const { fileId } = useParams();
   const resolvedFileId = fileId || DEFAULT_SCRATCHPAD_FILE_ID;
@@ -2042,7 +2051,11 @@ export function EditorWorkspace() {
                 {selectedIds.length} selected
               </span>
               <div className="flex items-center gap-1.5">
-                {paletteSwatches.map((sw) => (
+                {(selectedElements.length > 0 &&
+                selectedElements.every((el) => el.type === 'shape' && el.shapeKind === 'sticky')
+                  ? STICKY_NOTE_SWATCHES.map((s) => ({ ...s, ariaName: `Sticky ${s.name}` }))
+                  : paletteSwatches
+                ).map((sw) => (
                   <button
                     key={`recolor-${sw.ariaName}`}
                     type="button"

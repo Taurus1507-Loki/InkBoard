@@ -372,6 +372,7 @@ interface CanvasEditorState {
     options?: { openEditor?: boolean },
   ) => string | null;
   updateTextContent: (elementId: string, content: string) => void;
+  updateShapeLabel: (elementId: string, label: string) => void;
   updateTextFormatting: (patch: {
     fontFamily?: string;
     fontSize?: number;
@@ -1680,6 +1681,46 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     );
   },
 
+  updateShapeLabel: (elementId, label) => {
+    const { activePageId, elements } = get();
+    if (!activePageId) return;
+    const target = elements.find(
+      (el): el is ShapeElement => el.id === elementId && el.type === 'shape' && !el.locked,
+    );
+    if (!target || target.label === label) return;
+    const fontSize = target.fontSize ?? (target.shapeKind === 'sticky' ? 16 : 13);
+    let nextHeight = target.transform.height;
+    if (target.shapeKind === 'sticky' && label.trim().length > 0) {
+      const measured = measureFreeFlowText({
+        text: label,
+        fontFamily: DEFAULT_TEXT_FONT,
+        fontSize,
+        fontWeight: 500,
+        lineHeight: 1.4,
+        maxWidth: Math.max(80, target.transform.width - 24),
+        padding: 12,
+      });
+      nextHeight = Math.max(target.transform.height, measured.height + 16);
+    }
+    const updated: ShapeElement = {
+      ...target,
+      label,
+      transform: { ...target.transform, height: nextHeight },
+      updatedAt: Date.now(),
+    };
+    executeSceneCommand(
+      createReplaceElementsCommand(
+        createId(),
+        activePageId,
+        [target],
+        [updated],
+        target.shapeKind === 'sticky' ? 'Edit sticky note' : 'Edit shape label',
+      ),
+      get,
+      set,
+    );
+  },
+
   discardEmptyText: (elementId) => {
     const { activePageId, elements } = get();
     if (!activePageId) return;
@@ -1912,10 +1953,10 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       parentId: null,
       type: 'shape',
       shapeKind: kind,
-      label: extra?.label ?? (isSticky ? 'Sticky Note' : kind === 'swimlane' ? 'Swimlane' : ''),
+      label: extra?.label ?? (isSticky ? '' : kind === 'swimlane' ? 'Swimlane' : ''),
       iconId: extra?.iconId,
       customSvg: extra?.customSvg,
-      fontSize: 13,
+      fontSize: isSticky ? 16 : 13,
       textColor: isSticky ? '#1e293b' : '#f8fafc',
       ports: DEFAULT_SHAPE_PORTS,
       zIndex: maxZ + 1,
@@ -1924,8 +1965,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       transform: {
         x,
         y,
-        width: Math.max(8, width),
-        height: Math.max(8, height),
+        width: Math.max(isSticky ? 100 : 8, width),
+        height: Math.max(isSticky ? 80 : 8, height),
         rotation: 0,
         scaleX: 1,
         scaleY: 1,
@@ -1935,9 +1976,11 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
         fillColor:
           extra?.fillColor ??
           (isSticky ? '#fef08a' : kind === 'swimlane' ? 'rgba(100,116,139,0.08)' : 'transparent'),
-        strokeWidth: 2,
+        strokeWidth: isSticky ? 1.5 : 2,
         opacity: 1,
         cornerRadius: kind === 'rounded-rect' || kind === 'sticky' ? 10 : 4,
+        shadowBlur: isSticky ? 12 : undefined,
+        shadowColor: isSticky ? 'rgba(0,0,0,0.32)' : undefined,
       },
       createdAt: now,
       updatedAt: now,
@@ -1947,7 +1990,11 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       get,
       set,
     );
-    set({ selectedIds: [shape.id], activeTool: 'select' });
+    set({
+      selectedIds: [shape.id],
+      editingTextId: isSticky && !extra?.label ? shape.id : null,
+      activeTool: 'select',
+    });
     return shape.id;
   },
 
@@ -2580,11 +2627,32 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     const before = elements.filter((el) => sel.has(el.id) && !el.locked);
     if (before.length === 0) return;
     const now = Date.now();
-    const after = before.map((el) => ({
-      ...el,
-      style: { ...el.style, strokeColor: color },
-      updatedAt: now,
-    }));
+    const after = before.map((el) => {
+      if (el.type === 'shape' && el.shapeKind === 'sticky') {
+        const borderByFill: Record<string, string> = {
+          '#fef08a': '#eab308',
+          '#bbf7d0': '#22c55e',
+          '#bae6fd': '#0284c7',
+          '#fbcfe8': '#ec4899',
+          '#e9d5ff': '#a855f7',
+          '#fed7aa': '#f97316',
+        };
+        return {
+          ...el,
+          style: {
+            ...el.style,
+            fillColor: color,
+            strokeColor: borderByFill[color.toLowerCase()] ?? color,
+          },
+          updatedAt: now,
+        };
+      }
+      return {
+        ...el,
+        style: { ...el.style, strokeColor: color },
+        updatedAt: now,
+      };
+    });
     executeSceneCommand(
       createReplaceElementsCommand(createId(), activePageId, before, after, 'Recolor selection'),
       get,

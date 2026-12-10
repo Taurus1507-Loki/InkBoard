@@ -264,19 +264,32 @@ function drawShape2D(
   if (el.label) {
     ctx.setLineDash([]);
     ctx.fillStyle = labelColor;
-    const fontSize = el.fontSize ?? 13;
-    ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const labelLines = el.label.split('\n');
-    const lineStep = fontSize * 1.3;
-    const startY =
-      el.shapeKind === 'swimlane'
-        ? 14
-        : height / 2 - ((labelLines.length - 1) * lineStep) / 2;
-    labelLines.forEach((line, idx) => {
-      ctx.fillText(line, width / 2, startY + idx * lineStep, Math.max(20, width - 16));
-    });
+    if (el.shapeKind === 'sticky') {
+      const fontSize = el.fontSize ?? 16;
+      ctx.font = `500 ${fontSize}px 'Excalifont', 'Segoe Print', cursive`;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      const pad = 12;
+      const wrapped = wrapCanvasTextLines(ctx, el.label, Math.max(24, width - pad * 2));
+      const lineStep = fontSize * 1.4;
+      wrapped.forEach((line, idx) => {
+        ctx.fillText(line, pad, pad + idx * lineStep);
+      });
+    } else {
+      const fontSize = el.fontSize ?? 13;
+      ctx.font = `600 ${fontSize}px Inter, system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const labelLines = el.label.split('\n');
+      const lineStep = fontSize * 1.3;
+      const startY =
+        el.shapeKind === 'swimlane'
+          ? 14
+          : height / 2 - ((labelLines.length - 1) * lineStep) / 2;
+      labelLines.forEach((line, idx) => {
+        ctx.fillText(line, width / 2, startY + idx * lineStep, Math.max(20, width - 16));
+      });
+    }
   }
   ctx.restore();
 }

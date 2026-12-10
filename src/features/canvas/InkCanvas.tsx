@@ -396,12 +396,14 @@ const FrameElementNode = React.memo(function FrameElementNode({
 const ShapeElementNode = React.memo(function ShapeElementNode({
   el,
   selected,
+  hiddenLabelForEdit,
   dragOffset,
   showPorts,
   lightCanvas,
 }: {
   el: ShapeElement;
   selected: boolean;
+  hiddenLabelForEdit?: boolean;
   dragOffset: Point2D | null;
   showPorts: boolean;
   lightCanvas: boolean;
@@ -524,19 +526,38 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
           listening={false}
         />
       )}
-      {el.label && (
+      {!hiddenLabelForEdit && el.shapeKind === 'sticky' ? (
         <KonvaText
-          x={8}
-          y={el.shapeKind === 'swimlane' ? 8 : svgImg ? 52 : height / 2 - 14}
-          width={Math.max(20, width - 16)}
-          text={el.label}
-          fontSize={el.fontSize ?? 13}
-          fontFamily="Inter, system-ui, sans-serif"
-          fontStyle="500"
-          align={el.shapeKind === 'swimlane' ? 'left' : 'center'}
-          fill={effectiveLabelColor}
+          x={12}
+          y={12}
+          width={Math.max(24, width - 24)}
+          height={Math.max(20, height - 24)}
+          text={el.label || 'Click to write...'}
+          fontSize={el.fontSize ?? 16}
+          fontFamily="'Excalifont', 'Segoe Print', cursive"
+          lineHeight={1.4}
+          wrap="word"
+          align="left"
+          fill={el.label ? effectiveLabelColor : 'rgba(30, 41, 59, 0.38)'}
           listening={false}
         />
+      ) : (
+        !hiddenLabelForEdit &&
+        el.label && (
+          <KonvaText
+            x={8}
+            y={el.shapeKind === 'swimlane' ? 8 : svgImg ? 52 : height / 2 - 14}
+            width={Math.max(20, width - 16)}
+            text={el.label}
+            fontSize={el.fontSize ?? 13}
+            fontFamily="Inter, system-ui, sans-serif"
+            fontStyle="500"
+            wrap="word"
+            align={el.shapeKind === 'swimlane' ? 'left' : 'center'}
+            fill={effectiveLabelColor}
+            listening={false}
+          />
+        )
       )}
       {showPorts && (
         <>
@@ -908,6 +929,7 @@ export function InkCanvas() {
   const commitStroke = useCanvasStore((s) => s.commitStroke);
   const addTextAt = useCanvasStore((s) => s.addTextAt);
   const updateTextContent = useCanvasStore((s) => s.updateTextContent);
+  const updateShapeLabel = useCanvasStore((s) => s.updateShapeLabel);
   const updateTextFormatting = useCanvasStore((s) => s.updateTextFormatting);
   const transformTextContent = useCanvasStore((s) => s.transformTextContent);
   const discardEmptyText = useCanvasStore((s) => s.discardEmptyText);
@@ -1184,30 +1206,45 @@ export function InkCanvas() {
     [pageElements, editingTextId],
   );
 
+  const editingShapeEl = useMemo(
+    () =>
+      (pageElements.find((el) => el.id === editingTextId && el.type === 'shape') as
+        | ShapeElement
+        | undefined) ?? null,
+    [pageElements, editingTextId],
+  );
+
   const commitActiveTextEdit = useCallback(() => {
     const id = activeEditIdRef.current;
     if (!id) return;
     activeEditIdRef.current = null;
     const draft = textDraftRef.current;
-    if (draft.trim().length > 0) {
+    const existing = useCanvasStore.getState().elements.find((el) => el.id === id);
+    if (existing?.type === 'shape') {
+      updateShapeLabel(id, draft);
+    } else if (draft.trim().length > 0) {
       updateTextContent(id, draft);
     } else {
       discardEmptyText(id);
     }
     setEditingTextId(null);
-  }, [discardEmptyText, setEditingTextId, updateTextContent]);
+  }, [discardEmptyText, setEditingTextId, updateShapeLabel, updateTextContent]);
 
-  // Sync draft & reliably focus text editor ONLY when opening/switching text boxes
+  // Sync draft & reliably focus text/sticky editor ONLY when opening/switching targets
   // (never wipe unsaved textDraft when formatting Bold/Size/Color live, and always commit on close/tool switch!)
   useEffect(() => {
     if (!editingTextId) return;
     const found = useCanvasStore
       .getState()
-      .elements.find((el): el is TextElement => el.id === editingTextId && el.type === 'text');
+      .elements.find(
+        (el): el is TextElement | ShapeElement =>
+          el.id === editingTextId && (el.type === 'text' || el.type === 'shape'),
+      );
     if (!found) return;
+    const initialContent = found.type === 'text' ? found.content : found.label;
     activeEditIdRef.current = editingTextId;
-    textDraftRef.current = found.content;
-    setTextDraft(found.content);
+    textDraftRef.current = initialContent;
+    setTextDraft(initialContent);
     registerActiveTextDraftBridge({
       getDraft: () => textDraftRef.current,
       setDraft: (next: string) => {
@@ -1265,7 +1302,7 @@ export function InkCanvas() {
       if (e.key === 'Shift') setShiftPressed(true);
       if (e.key === 'Enter' && selectedIds.length === 1 && !editingTextId) {
         const sel = pageElements.find((el) => el.id === selectedIds[0]);
-        if (sel && sel.type === 'text' && !sel.locked) {
+        if (sel && (sel.type === 'text' || sel.type === 'shape') && !sel.locked) {
           e.preventDefault();
           setEditingTextId(sel.id);
           return;
@@ -1451,7 +1488,7 @@ export function InkCanvas() {
       e.preventDefault();
       const worldPt = screenToWorld(screenPt, camera);
       const hit = hitTestTopElement(worldPt);
-      if (hit && hit.type === 'text' && !hit.locked) {
+      if (hit && (hit.type === 'text' || (hit.type === 'shape' && hit.shapeKind === 'sticky')) && !hit.locked) {
         setSelectedIds([hit.id]);
         setEditingTextId(hit.id);
         return;
@@ -1460,11 +1497,11 @@ export function InkCanvas() {
       return;
     }
 
-    // Handle double-click on existing text in Select mode BEFORE setPointerCapture so focus is never stolen
+    // Handle double-click on existing text or sticky note/shape in Select mode BEFORE setPointerCapture so focus is never stolen
     if (activeTool === 'select' && e.detail >= 2 && (e.button === 0 || e.pointerType !== 'mouse')) {
       const worldPt = screenToWorld(screenPt, camera);
       const hit = hitTestTopElement(worldPt);
-      if (hit && hit.type === 'text' && !hit.locked) {
+      if (hit && (hit.type === 'text' || hit.type === 'shape') && !hit.locked) {
         e.preventDefault();
         pendingTextEditIdRef.current = null;
         dragSelectStartRef.current = null;
@@ -1696,13 +1733,13 @@ export function InkCanvas() {
           return;
         }
         const effectiveId = hit.parentId ?? hit.id;
-        const wasAlreadySoleSelectedText =
+        const wasAlreadySoleSelectedEditable =
           !e.shiftKey &&
-          hit.type === 'text' &&
           !hit.locked &&
+          (hit.type === 'text' || (hit.type === 'shape' && hit.shapeKind === 'sticky')) &&
           selectedIds.length === 1 &&
           selectedIds[0] === hit.id;
-        pendingTextEditIdRef.current = wasAlreadySoleSelectedText ? hit.id : null;
+        pendingTextEditIdRef.current = wasAlreadySoleSelectedEditable ? hit.id : null;
         if (e.shiftKey) {
           const next = selectedIds.includes(effectiveId)
             ? selectedIds.filter((id) => id !== effectiveId)
@@ -2223,17 +2260,31 @@ export function InkCanvas() {
       } else if (SHAPE_TOOL_MAP[activeTool] && shapeDraft) {
         const d = shapeDraft;
         setShapeDraft(null);
+        const kind = SHAPE_TOOL_MAP[activeTool]!;
         const w = Math.abs(d.end.x - d.start.x);
         const h = Math.abs(d.end.y - d.start.y);
-        // Never spawn a default large figure on a bare click — only create at the exact dragged size!
-        if (!cancelled && (w >= 4 || h >= 4)) {
-          addBasicShape(
-            SHAPE_TOOL_MAP[activeTool]!,
-            Math.min(d.start.x, d.end.x),
-            Math.min(d.start.y, d.end.y),
-            Math.max(8, w),
-            Math.max(8, h),
-          );
+        if (!cancelled) {
+          if (kind === 'sticky') {
+            // Sticky note: click places a comfortable 180x150 note ready to type; drag uses exact dragged size
+            const finalW = w < 12 && h < 12 ? 180 : Math.max(100, w);
+            const finalH = w < 12 && h < 12 ? 150 : Math.max(80, h);
+            addBasicShape(
+              'sticky',
+              Math.min(d.start.x, d.end.x),
+              Math.min(d.start.y, d.end.y),
+              finalW,
+              finalH,
+            );
+          } else if (w >= 4 || h >= 4) {
+            // Geometric figures: never spawn a default large figure on a bare click — only create at exact dragged size!
+            addBasicShape(
+              kind,
+              Math.min(d.start.x, d.end.x),
+              Math.min(d.start.y, d.end.y),
+              Math.max(8, w),
+              Math.max(8, h),
+            );
+          }
         }
       }
     }
@@ -2449,6 +2500,7 @@ export function InkCanvas() {
                   key={el.id}
                   el={el}
                   selected={isSel}
+                  hiddenLabelForEdit={el.id === editingTextId}
                   dragOffset={effectiveDrag}
                   showPorts={activeTool === 'connector'}
                   lightCanvas={lightCanvas}
@@ -2904,6 +2956,71 @@ export function InkCanvas() {
               wordBreak: 'break-word',
             }}
             className="z-30"
+          />
+        );
+      })()}
+
+      {/* Inline Editor Inside Sticky Note or Shape Label */}
+      {editingShapeEl && (() => {
+        const shapeScreenPos = worldToScreen(
+          { x: editingShapeEl.transform.x, y: editingShapeEl.transform.y },
+          camera,
+        );
+        const isSticky = editingShapeEl.shapeKind === 'sticky';
+        const fontSize = editingShapeEl.fontSize ?? (isSticky ? 16 : 13);
+        const pad = (isSticky ? 12 : 8) * camera.zoom;
+        const textColor = isSticky
+          ? '#1e293b'
+          : resolveAdaptiveColor(editingShapeEl.textColor ?? '#f8fafc', lightCanvas);
+        return (
+          <textarea
+            ref={textAreaRef}
+            aria-label={isSticky ? 'Edit sticky note' : 'Edit shape label'}
+            data-testid="canvas-shape-editor"
+            placeholder={isSticky ? 'Write a note...' : 'Label...'}
+            spellCheck={false}
+            value={textDraft}
+            onChange={(e) => {
+              const val = e.target.value;
+              textDraftRef.current = val;
+              setTextDraft(val);
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onBlur={() => commitActiveTextEdit()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+                e.preventDefault();
+                commitActiveTextEdit();
+              }
+            }}
+            style={{
+              position: 'absolute',
+              left: shapeScreenPos.x,
+              top: shapeScreenPos.y,
+              width: `${Math.max(40, editingShapeEl.transform.width * camera.zoom)}px`,
+              height: `${Math.max(32, editingShapeEl.transform.height * camera.zoom)}px`,
+              padding: `${pad}px`,
+              fontFamily: isSticky
+                ? "'Excalifont', 'Segoe Print', cursive"
+                : 'Inter, system-ui, sans-serif',
+              fontSize: `${fontSize * camera.zoom}px`,
+              fontWeight: isSticky ? 500 : 600,
+              textAlign: isSticky || editingShapeEl.shapeKind === 'swimlane' ? 'left' : 'center',
+              color: textColor,
+              caretColor: textColor,
+              backgroundColor: 'transparent',
+              lineHeight: 1.4,
+              border: 'none',
+              outline: 'none',
+              boxShadow: 'none',
+              resize: 'none',
+              overflow: 'hidden',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            }}
+            className="z-30 placeholder-slate-700/40"
           />
         );
       })()}
