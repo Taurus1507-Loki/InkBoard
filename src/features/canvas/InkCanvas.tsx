@@ -25,6 +25,8 @@ import {
   hitTestBoxElement,
   hitTestConnector,
   hitTestStroke,
+  isCanvasLight,
+  resolveAdaptiveColor,
   resolveConnectorEndpoints,
   screenToWorld,
   snapValueToGrid,
@@ -133,10 +135,12 @@ const CommittedStrokeNode = React.memo(function CommittedStrokeNode({
   stroke,
   selected,
   dragOffset,
+  lightCanvas,
 }: {
   stroke: StrokeElement;
   selected: boolean;
   dragOffset: Point2D | null;
+  lightCanvas: boolean;
 }) {
   const pathData = useMemo(
     () => getStrokeSvgPath(stroke.points, stroke.strokeOptions),
@@ -144,6 +148,7 @@ const CommittedStrokeNode = React.memo(function CommittedStrokeNode({
   );
   const dx = selected && dragOffset ? dragOffset.x : 0;
   const dy = selected && dragOffset ? dragOffset.y : 0;
+  const effectiveColor = resolveAdaptiveColor(stroke.style.strokeColor, lightCanvas);
 
   return (
     <>
@@ -151,7 +156,7 @@ const CommittedStrokeNode = React.memo(function CommittedStrokeNode({
         data={pathData}
         x={dx}
         y={dy}
-        fill={stroke.style.strokeColor}
+        fill={effectiveColor}
         opacity={stroke.style.opacity}
         listening={false}
         perfectDrawEnabled={false}
@@ -178,15 +183,18 @@ const TextElementNode = React.memo(function TextElementNode({
   selected,
   hiddenForEdit,
   dragOffset,
+  lightCanvas,
 }: {
   el: TextElement;
   selected: boolean;
   hiddenForEdit: boolean;
   dragOffset: Point2D | null;
+  lightCanvas: boolean;
 }) {
   if (hiddenForEdit) return null;
   const dx = selected && dragOffset ? dragOffset.x : 0;
   const dy = selected && dragOffset ? dragOffset.y : 0;
+  const effectiveColor = resolveAdaptiveColor(el.style.strokeColor, lightCanvas);
 
   return (
     <>
@@ -200,7 +208,7 @@ const TextElementNode = React.memo(function TextElementNode({
         fontStyle={el.fontWeight >= 600 ? 'bold' : 'normal'}
         lineHeight={el.lineHeight}
         align={el.align}
-        fill={el.style.strokeColor}
+        fill={effectiveColor}
         opacity={el.style.opacity}
         listening={false}
       />
@@ -330,11 +338,13 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
   selected,
   dragOffset,
   showPorts,
+  lightCanvas,
 }: {
   el: ShapeElement;
   selected: boolean;
   dragOffset: Point2D | null;
   showPorts: boolean;
+  lightCanvas: boolean;
 }) {
   const svgUrl = useMemo(() => {
     if (!el.customSvg) return null;
@@ -348,9 +358,16 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
   const y = el.transform.y + dy;
   const { width, height } = el.transform;
 
+  const effectiveStroke = resolveAdaptiveColor(el.style.strokeColor, lightCanvas);
+  const rawLabelColor = el.textColor ?? (el.shapeKind === 'sticky' ? '#1e293b' : '#f8fafc');
+  const effectiveLabelColor =
+    el.shapeKind === 'sticky'
+      ? '#1e293b'
+      : resolveAdaptiveColor(rawLabelColor, lightCanvas);
+
   const commonProps = {
     fill: el.style.fillColor,
-    stroke: el.style.strokeColor,
+    stroke: effectiveStroke,
     strokeWidth: el.style.strokeWidth,
     dash: el.style.dash,
     opacity: el.style.opacity,
@@ -413,8 +430,8 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
     shapeBody = (
       <Arrow
         points={[x, y + height / 2, x + width, y + height / 2]}
-        stroke={el.style.strokeColor}
-        fill={el.style.strokeColor}
+        stroke={effectiveStroke}
+        fill={effectiveStroke}
         strokeWidth={Math.max(2, el.style.strokeWidth)}
         pointerLength={10}
         pointerWidth={10}
@@ -470,7 +487,7 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
           fontFamily="Inter, system-ui, sans-serif"
           fontStyle="500"
           align={el.shapeKind === 'swimlane' ? 'left' : 'center'}
-          fill={el.textColor ?? (el.shapeKind === 'sticky' ? '#1e293b' : '#f8fafc')}
+          fill={effectiveLabelColor}
           listening={false}
         />
       )}
@@ -774,6 +791,11 @@ export function InkCanvas() {
     () => pages.find((p) => p.id === activePageId) ?? null,
     [pages, activePageId],
   );
+  const lightCanvas = useMemo(() => isCanvasLight(theme, activePage), [theme, activePage]);
+  const effectiveInkColor = useMemo(
+    () => resolveAdaptiveColor(inkColor, lightCanvas),
+    [inkColor, lightCanvas],
+  );
 
   useEffect(() => {
     if (!activePage?.pdfAssetId || typeof activePage.pdfPageIndex !== 'number') {
@@ -1021,11 +1043,11 @@ export function InkCanvas() {
         simulatePressure: drawUsedRealPressureRef.current ? false : simulatePressure,
       });
       node.data(svgPath);
-      node.fill(inkColor);
+      node.fill(effectiveInkColor);
       node.opacity(inkOpacity);
       liveLayerRef.current?.batchDraw();
     });
-  }, [inkColor, inkOpacity, inkPreset, inkSize, inkSmoothing, shiftPressed, simulatePressure, straightLineLock]);
+  }, [effectiveInkColor, inkOpacity, inkPreset, inkSize, inkSmoothing, shiftPressed, simulatePressure, straightLineLock]);
 
   const getLocalScreenPoint = (clientX: number, clientY: number): Point2D => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -1628,6 +1650,7 @@ export function InkCanvas() {
                   stroke={el}
                   selected={isSel}
                   dragOffset={effectiveDrag}
+                  lightCanvas={lightCanvas}
                 />
               );
             }
@@ -1639,6 +1662,7 @@ export function InkCanvas() {
                   selected={isSel}
                   hiddenForEdit={el.id === editingTextId}
                   dragOffset={effectiveDrag}
+                  lightCanvas={lightCanvas}
                 />
               );
             }
@@ -1655,6 +1679,7 @@ export function InkCanvas() {
                   selected={isSel}
                   dragOffset={effectiveDrag}
                   showPorts={activeTool === 'connector'}
+                  lightCanvas={lightCanvas}
                 />
               );
             }
@@ -1687,7 +1712,7 @@ export function InkCanvas() {
           <Path
             ref={liveStrokePathRef}
             data=""
-            fill={inkColor}
+            fill={effectiveInkColor}
             opacity={inkOpacity}
             listening={false}
             perfectDrawEnabled={false}
@@ -1730,7 +1755,7 @@ export function InkCanvas() {
               y={Math.min(shapeDraft.start.y, shapeDraft.end.y)}
               width={Math.abs(shapeDraft.end.x - shapeDraft.start.x)}
               height={Math.abs(shapeDraft.end.y - shapeDraft.start.y)}
-              stroke={inkColor}
+              stroke={effectiveInkColor}
               strokeWidth={2 / camera.zoom}
               dash={[6 / camera.zoom, 4 / camera.zoom]}
               fill="rgba(37, 99, 235, 0.1)"
@@ -1860,10 +1885,14 @@ export function InkCanvas() {
             width: Math.max(220, editingTextEl.transform.width * camera.zoom),
             minHeight: Math.max(44, editingTextEl.transform.height * camera.zoom),
             fontSize: `${editingTextEl.fontSize * camera.zoom}px`,
-            color: editingTextEl.style.strokeColor,
+            color: resolveAdaptiveColor(editingTextEl.style.strokeColor, lightCanvas),
             lineHeight: editingTextEl.lineHeight,
           }}
-          className="z-30 resize rounded-md border-2 border-[var(--accent-primary)] bg-[#121316]/90 p-2 font-sans text-white placeholder-white/40 shadow-lg outline-none"
+          className={`z-30 resize rounded-md border-2 border-[var(--accent-primary)] p-2 font-sans shadow-lg outline-none ${
+            lightCanvas
+              ? 'bg-white/95 text-slate-900 placeholder-slate-400'
+              : 'bg-[#121316]/95 text-white placeholder-white/40'
+          }`}
         />
       )}
 

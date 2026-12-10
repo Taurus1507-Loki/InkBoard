@@ -42,11 +42,12 @@ import {
   X,
 } from 'lucide-react';
 import {
-  DEFAULT_INK_SWATCHES,
   INK_PRESETS,
   computeFitViewport,
+  getDefaultPaletteSwatches,
   getElementBBox,
   getStrokeSvgPath,
+  isCanvasLight,
   unionBoxes,
 } from '@/core/geometry';
 import type { InkToolPreset, RevisionRecord, StrokePoint } from '@/core/model';
@@ -152,6 +153,7 @@ export function EditorWorkspace() {
   const setActiveTool = useCanvasStore((s) => s.setActiveTool);
   const setInkPreset = useCanvasStore((s) => s.setInkPreset);
   const setInkColor = useCanvasStore((s) => s.setInkColor);
+  const syncAdaptiveInkColor = useCanvasStore((s) => s.syncAdaptiveInkColor);
   const toggleFavoriteColor = useCanvasStore((s) => s.toggleFavoriteColor);
   const setInkSize = useCanvasStore((s) => s.setInkSize);
   const setInkOpacity = useCanvasStore((s) => s.setInkOpacity);
@@ -320,6 +322,13 @@ export function EditorWorkspace() {
 
   const activePageIndex = pages.findIndex((p) => p.id === activePageId);
   const activePage = pages[activePageIndex] ?? null;
+  const lightCanvas = useMemo(() => isCanvasLight(theme, activePage), [theme, activePage]);
+  const paletteSwatches = useMemo(() => getDefaultPaletteSwatches(lightCanvas), [lightCanvas]);
+
+  // Automatically flip active Black <-> White drawing color when switching between dark & white screens
+  useEffect(() => {
+    syncAdaptiveInkColor(lightCanvas);
+  }, [lightCanvas, syncAdaptiveInkColor]);
 
   const pageElements = useMemo(
     () => elements.filter((el) => el.pageId === activePageId),
@@ -953,20 +962,20 @@ export function EditorWorkspace() {
               <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
 
               <div className="flex items-center gap-1.5" role="group" aria-label="Ink colors">
-                {DEFAULT_INK_SWATCHES.map((swatch) => {
+                {paletteSwatches.map((swatch) => {
                   const active = inkColor.toLowerCase() === swatch.color.toLowerCase();
                   return (
                     <button
-                      key={swatch.color}
+                      key={swatch.ariaName}
                       type="button"
                       onClick={() => setInkColor(swatch.color)}
-                      aria-label={`Color ${swatch.name}`}
+                      aria-label={swatch.ariaName}
                       aria-pressed={active}
                       title={swatch.name}
                       className={`h-6 w-6 rounded-full border transition-transform ${
                         active
-                          ? 'scale-110 border-white ring-2 ring-[var(--accent-primary)]'
-                          : 'border-white/25 hover:scale-105'
+                          ? 'scale-110 border-[var(--text-primary)] ring-2 ring-[var(--accent-primary)]'
+                          : 'border-[var(--border-strong)] hover:scale-105'
                       }`}
                       style={{ backgroundColor: swatch.color }}
                     />
@@ -1198,6 +1207,65 @@ export function EditorWorkspace() {
             </div>
           )}
 
+          {/* Compact Color Picker Pill while drawing Text or Figures (Black/White, Red, Green, Yellow, Pink, Amber) */}
+          {!presentationMode &&
+            selectedIds.length === 0 &&
+            (activeTool === 'text' ||
+              activeTool === 'rect' ||
+              activeTool === 'ellipse' ||
+              activeTool === 'diamond' ||
+              activeTool === 'triangle' ||
+              activeTool === 'cylinder' ||
+              activeTool === 'cloud' ||
+              activeTool === 'line' ||
+              activeTool === 'arrow' ||
+              activeTool === 'connector') && (
+              <div
+                role="region"
+                aria-label="Figure and text color palette"
+                className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-float)]"
+              >
+                <span className="pr-1 text-[11px] font-medium capitalize text-[var(--text-secondary)]">
+                  {activeTool}
+                </span>
+                {paletteSwatches.map((swatch) => {
+                  const active = inkColor.toLowerCase() === swatch.color.toLowerCase();
+                  return (
+                    <button
+                      key={`fig-${swatch.ariaName}`}
+                      type="button"
+                      onClick={() => setInkColor(swatch.color)}
+                      aria-label={swatch.ariaName}
+                      aria-pressed={active}
+                      title={swatch.name}
+                      className={`h-6 w-6 rounded-full border transition-transform ${
+                        active
+                          ? 'scale-110 border-[var(--text-primary)] ring-2 ring-[var(--accent-primary)]'
+                          : 'border-[var(--border-strong)] hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: swatch.color }}
+                    />
+                  );
+                })}
+                <label
+                  title="Custom color"
+                  className="relative flex h-6 w-6 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[var(--border-strong)]"
+                  style={{
+                    background:
+                      'conic-gradient(from 0deg, #ef4444, #84cc16, #facc15, #ec4899, #3b82f6, #ef4444)',
+                  }}
+                >
+                  <input
+                    type="color"
+                    aria-label="Custom figure color picker"
+                    value={inkColor}
+                    onChange={(e) => setInkColor(e.target.value)}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </label>
+              </div>
+            )}
+
           {/* Selection Action Bar */}
           {!presentationMode && selectedIds.length > 0 && (
             <div
@@ -1208,14 +1276,15 @@ export function EditorWorkspace() {
               <span className="px-1 text-xs font-medium text-[var(--text-secondary)]">
                 {selectedIds.length} selected
               </span>
-              <div className="flex items-center gap-1">
-                {DEFAULT_INK_SWATCHES.slice(0, 4).map((sw) => (
+              <div className="flex items-center gap-1.5">
+                {paletteSwatches.map((sw) => (
                   <button
-                    key={`recolor-${sw.color}`}
+                    key={`recolor-${sw.ariaName}`}
                     type="button"
                     onClick={() => recolorSelected(sw.color)}
                     aria-label={`Recolor selection to ${sw.name}`}
-                    className="h-5 w-5 rounded-full border border-white/25"
+                    title={sw.name}
+                    className="h-5 w-5 rounded-full border border-[var(--border-strong)] transition-transform hover:scale-110"
                     style={{ backgroundColor: sw.color }}
                   />
                 ))}

@@ -78,12 +78,12 @@ export const INK_PRESETS: Record<InkToolPreset, InkPresetConfig> = {
 };
 
 export const DEFAULT_INK_SWATCHES = [
-  { name: 'Lime', color: '#c6f043' },
+  { name: 'White / Black', color: '#f8fafc' },
+  { name: 'Red', color: '#ef4444' },
+  { name: 'Green', color: '#84cc16' },
+  { name: 'Yellow', color: '#facc15' },
+  { name: 'Pink', color: '#ec4899' },
   { name: 'Amber', color: '#f59e0b' },
-  { name: 'Warm Cream', color: '#fef08a' },
-  { name: 'Sky Blue', color: '#38bdf8' },
-  { name: 'Coral', color: '#fb7185' },
-  { name: 'Ink White', color: '#f8fafc' },
 ] as const;
 
 export function buildStrokeOutline(points: StrokePoint[], options: StrokeOptions): number[][] {

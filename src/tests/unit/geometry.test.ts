@@ -5,8 +5,10 @@ import {
   clampDpr,
   computeFitViewport,
   computePointsBBox,
+  getDefaultPaletteSwatches,
   getStrokeSvgPath,
   hitTestStroke,
+  resolveAdaptiveColor,
   screenToWorld,
   splitStrokeByEraser,
   worldToScreen,
@@ -214,5 +216,16 @@ describe('CommandHistory undo/redo transactions', () => {
 
     const redo1 = hist.redo(undo2.elements);
     expect(redo1.elements).toHaveLength(1);
+  });
+
+  it('adapts black/white ink and palette swatches cleanly between dark and white canvases', () => {
+    expect(resolveAdaptiveColor('#f8fafc', true)).toBe('#0f172a');
+    expect(resolveAdaptiveColor('#0f172a', false)).toBe('#f8fafc');
+    expect(resolveAdaptiveColor('#ef4444', true)).toBe('#ef4444');
+
+    const lightSwatches = getDefaultPaletteSwatches(true).map((s) => s.name);
+    const darkSwatches = getDefaultPaletteSwatches(false).map((s) => s.name);
+    expect(lightSwatches).toEqual(['Black', 'Red', 'Green', 'Yellow', 'Pink', 'Amber']);
+    expect(darkSwatches).toEqual(['White', 'Red', 'Green', 'Yellow', 'Pink', 'Amber']);
   });
 });

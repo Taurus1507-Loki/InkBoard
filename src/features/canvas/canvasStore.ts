@@ -34,6 +34,7 @@ import {
   computePointsBBox,
   getElementBBox,
   isElementInsideLasso,
+  resolveAdaptiveColor,
   sanitizeSvgMarkup,
   snapValueToGrid,
   splitStrokeByEraser,
@@ -164,6 +165,7 @@ interface CanvasEditorState {
   setActiveTool: (tool: ActiveCanvasTool) => void;
   setInkPreset: (preset: InkToolPreset) => void;
   setInkColor: (color: string) => void;
+  syncAdaptiveInkColor: (isLightCanvas: boolean) => void;
   toggleFavoriteColor: (color: string) => void;
   toggleFavoriteIcon: (iconId: string) => void;
   setInkSize: (size: number) => void;
@@ -418,14 +420,14 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
 
   activeTool: 'pen',
   inkPreset: 'ballpoint',
-  inkColor: DEFAULT_INK_SWATCHES[1].color,
+  inkColor: '#f8fafc', // Adaptive White on dark canvas / Black on white canvas
   inkSize: INK_PRESETS.ballpoint.defaultSize,
   inkOpacity: INK_PRESETS.ballpoint.defaultOpacity,
   inkSmoothing: INK_PRESETS.ballpoint.smoothing,
   simulatePressure: true,
   straightLineLock: false,
   recentColors: DEFAULT_INK_SWATCHES.map((s) => s.color),
-  favoriteColors: ['#c6f043', '#f59e0b', '#fef08a'],
+  favoriteColors: ['#f8fafc', '#ef4444', '#84cc16', '#facc15', '#ec4899'],
   favoriteIconIds: ['eng-api-gateway', 'eng-postgres-db', 'eng-redis-cache'],
 
   eraserMode: 'partial',
@@ -569,6 +571,14 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   setInkColor: (color) => {
     const prevRecent = get().recentColors.filter((c) => c.toLowerCase() !== color.toLowerCase());
     set({ inkColor: color, recentColors: [color, ...prevRecent].slice(0, 8) });
+  },
+
+  syncAdaptiveInkColor: (isLightCanvas) => {
+    const current = get().inkColor;
+    const adapted = resolveAdaptiveColor(current, isLightCanvas);
+    if (adapted !== current) {
+      set({ inkColor: adapted });
+    }
   },
 
   toggleFavoriteColor: (color) => {

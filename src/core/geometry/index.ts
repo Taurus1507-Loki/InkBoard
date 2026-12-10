@@ -6,3 +6,4 @@ export * from './connectors';
 export * from './spatialIndex';
 export * from './alignment';
 export * from './svgSanitizer';
+export * from './themeColors';
