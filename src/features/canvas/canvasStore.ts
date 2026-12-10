@@ -39,6 +39,7 @@ import {
   doesConnectorIntersectBox,
   getElementBBox,
   isElementInsideLasso,
+  measureFreeFlowText,
   resolveAdaptiveColor,
   sanitizeSvgMarkup,
   snapValueToGrid,
@@ -1179,7 +1180,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     );
   },
 
-  addTextAt: (x, y, initialText = 'Type note...', options) => {
+  addTextAt: (x, y, initialText = '', options) => {
     const {
       file,
       activePageId,
@@ -1197,14 +1198,14 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
     const now = Date.now();
     const id = createId();
-    const lines = initialText.split('\n');
-    const longestLine = Math.max(...lines.map((l) => l.length), 12);
-    const estimatedWidth = initialText
-      ? Math.max(240, Math.min(680, Math.round(longestLine * textFontSize * 0.6 + 28)))
-      : 240;
-    const estimatedHeight = initialText
-      ? Math.max(42, Math.round(lines.length * textFontSize * 1.4 + 20))
-      : 42;
+    const measured = measureFreeFlowText({
+      text: initialText,
+      fontFamily: textFontFamily,
+      fontSize: textFontSize,
+      fontWeight: textFontWeight,
+      italic: textItalic,
+      lineHeight: 1.4,
+    });
     const textEl: TextElement = {
       id,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1226,8 +1227,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       transform: {
         x,
         y,
-        width: estimatedWidth,
-        height: estimatedHeight,
+        width: measured.width,
+        height: measured.height,
         rotation: 0,
         scaleX: 1,
         scaleY: 1,
@@ -1281,28 +1282,37 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
 
     const now = Date.now();
     const after: TextElement[] = before.map((el) => {
+      const nextFontFamily = patch.fontFamily ?? el.fontFamily;
       const nextFontSize =
         patch.fontSize !== undefined
           ? Math.max(8, Math.min(144, Math.round(patch.fontSize)))
           : el.fontSize;
-      const lines = el.content.split('\n');
-      const minHeight = Math.max(
-        36,
-        Math.round(lines.length * nextFontSize * el.lineHeight + 20),
-      );
-      const nextHeight =
-        patch.fontSize !== undefined
-          ? Math.max(minHeight, Math.round(el.transform.height * (nextFontSize / el.fontSize)))
-          : el.transform.height;
+      const nextFontWeight = patch.fontWeight ?? el.fontWeight;
+      const nextItalic = patch.italic !== undefined ? patch.italic : el.italic;
+      const metricsChanged =
+        patch.fontFamily !== undefined ||
+        patch.fontSize !== undefined ||
+        patch.fontWeight !== undefined ||
+        patch.italic !== undefined;
+      const measured = metricsChanged
+        ? measureFreeFlowText({
+            text: el.content,
+            fontFamily: nextFontFamily,
+            fontSize: nextFontSize,
+            fontWeight: nextFontWeight,
+            italic: nextItalic,
+            lineHeight: el.lineHeight,
+          })
+        : { width: el.transform.width, height: el.transform.height };
       return {
         ...el,
-        fontFamily: patch.fontFamily ?? el.fontFamily,
+        fontFamily: nextFontFamily,
         fontSize: nextFontSize,
-        fontWeight: patch.fontWeight ?? el.fontWeight,
-        italic: patch.italic !== undefined ? patch.italic : el.italic,
+        fontWeight: nextFontWeight,
+        italic: nextItalic,
         underline: patch.underline !== undefined ? patch.underline : el.underline,
         align: patch.align ?? el.align,
-        transform: { ...el.transform, height: nextHeight },
+        transform: { ...el.transform, width: measured.width, height: measured.height },
         style: {
           ...el.style,
           strokeColor: patch.color ?? el.style.strokeColor,
@@ -1326,20 +1336,30 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   },
 
   updateTextContent: (elementId, content) => {
-    const { activePageId, elements } = get();
+    const { activePageId, pages, elements } = get();
     if (!activePageId) return;
     const target = elements.find((el) => el.id === elementId && el.type === 'text') as
       | TextElement
       | undefined;
     if (!target || target.content === content) return;
-    const lines = content.split('\n');
-    const longestLine = Math.max(...lines.map((l) => l.length), 8);
-    const estimatedWidth = Math.max(target.transform.width, Math.min(680, longestLine * target.fontSize * 0.62 + 24));
-    const estimatedHeight = Math.max(36, lines.length * target.fontSize * target.lineHeight + 16);
+    const activePage = pages.find((p) => p.id === activePageId);
+    const maxWidth =
+      activePage?.kind === 'fixed'
+        ? Math.max(200, Math.min(760, activePage.width - target.transform.x - 16))
+        : 760;
+    const measured = measureFreeFlowText({
+      text: content,
+      fontFamily: target.fontFamily,
+      fontSize: target.fontSize,
+      fontWeight: target.fontWeight,
+      italic: target.italic,
+      lineHeight: target.lineHeight,
+      maxWidth,
+    });
     const updated: TextElement = {
       ...target,
       content,
-      transform: { ...target.transform, width: estimatedWidth, height: estimatedHeight },
+      transform: { ...target.transform, width: measured.width, height: measured.height },
       updatedAt: Date.now(),
     };
     executeSceneCommand(

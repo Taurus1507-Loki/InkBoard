@@ -7,3 +7,4 @@ export * from './spatialIndex';
 export * from './alignment';
 export * from './svgSanitizer';
 export * from './themeColors';
+export * from './textMeasure';

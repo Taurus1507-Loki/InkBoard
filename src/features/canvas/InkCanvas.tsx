@@ -27,6 +27,7 @@ import {
   hitTestConnector,
   hitTestStroke,
   isCanvasLight,
+  measureFreeFlowText,
   resolveAdaptiveColor,
   resolveConnectorEndpoints,
   screenToWorld,
@@ -966,12 +967,13 @@ export function InkCanvas() {
   }, [dragOffset, pageElements, resizePreview, selectedSet]);
 
   // Single selected resizable element + its live 8-point corner/edge handles
+  // (hidden while actively typing text so free-flow typing has zero box chrome)
   const resizableElement = useMemo(() => {
-    if (selectedIds.length !== 1) return null;
+    if (editingTextId || selectedIds.length !== 1) return null;
     const el = pageElements.find((e) => e.id === selectedIds[0]);
     if (!el || el.locked || el.type === 'connector' || el.type === 'group') return null;
     return el;
-  }, [pageElements, selectedIds]);
+  }, [editingTextId, pageElements, selectedIds]);
 
   const resizableBox = useMemo<ResizeRect | null>(() => {
     if (!resizableElement) return null;
@@ -2096,69 +2098,93 @@ export function InkCanvas() {
         </Layer>
       </Stage>
 
-      {/* Inline Text Editor Overlay */}
-      {editingTextEl && textEditorScreenPos && (
-        <textarea
-          ref={textAreaRef}
-          aria-label="Edit canvas text"
-          data-testid="canvas-text-editor"
-          placeholder="Type text... (Ctrl+Enter or click outside to finish)"
-          value={textDraft}
-          onChange={(e) => setTextDraft(e.target.value)}
-          onPointerDown={(e) => e.stopPropagation()}
-          onMouseDown={(e) => e.stopPropagation()}
-          onBlur={(e) => {
-            if (
-              e.relatedTarget instanceof HTMLElement &&
-              e.relatedTarget.closest('[data-testid="text-formatting-bar"]')
-            ) {
-              return;
-            }
-            if (textDraft.trim()) {
-              updateTextContent(editingTextEl.id, textDraft);
-            } else {
-              discardEmptyText(editingTextEl.id);
-            }
-            setEditingTextId(null);
-          }}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
-              e.preventDefault();
+      {/* Borderless Free-Flow Inline Text Editor Overlay */}
+      {editingTextEl && textEditorScreenPos && (() => {
+        const maxWorldW =
+          activePage?.kind === 'fixed'
+            ? Math.max(200, Math.min(760, activePage.width - editingTextEl.transform.x - 16))
+            : 760;
+        const measured = measureFreeFlowText({
+          text: textDraft,
+          fontFamily: editingTextEl.fontFamily,
+          fontSize: editingTextEl.fontSize,
+          fontWeight: editingTextEl.fontWeight,
+          italic: editingTextEl.italic,
+          lineHeight: editingTextEl.lineHeight,
+          maxWidth: maxWorldW,
+          padding: 6,
+        });
+        const adaptiveColor = resolveAdaptiveColor(editingTextEl.style.strokeColor, lightCanvas);
+        const hasHighlight = Boolean(
+          editingTextEl.style.fillColor && editingTextEl.style.fillColor !== 'transparent',
+        );
+        return (
+          <textarea
+            ref={textAreaRef}
+            aria-label="Edit canvas text"
+            data-testid="canvas-text-editor"
+            placeholder=""
+            spellCheck={false}
+            value={textDraft}
+            onChange={(e) => setTextDraft(e.target.value)}
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onBlur={(e) => {
+              if (
+                e.relatedTarget instanceof HTMLElement &&
+                e.relatedTarget.closest('[data-testid="text-formatting-bar"]')
+              ) {
+                return;
+              }
               if (textDraft.trim()) {
                 updateTextContent(editingTextEl.id, textDraft);
               } else {
                 discardEmptyText(editingTextEl.id);
               }
               setEditingTextId(null);
-            }
-          }}
-          style={{
-            position: 'absolute',
-            left: textEditorScreenPos.x,
-            top: textEditorScreenPos.y,
-            width: Math.max(220, editingTextEl.transform.width * camera.zoom),
-            minHeight: Math.max(44, editingTextEl.transform.height * camera.zoom),
-            fontFamily: editingTextEl.fontFamily,
-            fontSize: `${editingTextEl.fontSize * camera.zoom}px`,
-            fontWeight: editingTextEl.fontWeight,
-            fontStyle: editingTextEl.italic ? 'italic' : 'normal',
-            textDecoration: editingTextEl.underline ? 'underline' : 'none',
-            textAlign: editingTextEl.align,
-            color: resolveAdaptiveColor(editingTextEl.style.strokeColor, lightCanvas),
-            backgroundColor:
-              editingTextEl.style.fillColor && editingTextEl.style.fillColor !== 'transparent'
-                ? editingTextEl.style.fillColor
-                : undefined,
-            lineHeight: editingTextEl.lineHeight,
-          }}
-          className={`z-30 resize rounded-md border-2 border-[var(--accent-primary)] p-2 shadow-lg outline-none ${
-            lightCanvas
-              ? 'bg-white/95 text-slate-900 placeholder-slate-400'
-              : 'bg-[#121316]/95 text-white placeholder-white/40'
-          }`}
-        />
-      )}
+            }}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+                e.preventDefault();
+                if (textDraft.trim()) {
+                  updateTextContent(editingTextEl.id, textDraft);
+                } else {
+                  discardEmptyText(editingTextEl.id);
+                }
+                setEditingTextId(null);
+              }
+            }}
+            style={{
+              position: 'absolute',
+              left: textEditorScreenPos.x,
+              top: textEditorScreenPos.y,
+              width: `${Math.max(24, measured.width * camera.zoom)}px`,
+              height: `${Math.max(24, measured.height * camera.zoom)}px`,
+              padding: `${6 * camera.zoom}px`,
+              fontFamily: editingTextEl.fontFamily,
+              fontSize: `${editingTextEl.fontSize * camera.zoom}px`,
+              fontWeight: editingTextEl.fontWeight,
+              fontStyle: editingTextEl.italic ? 'italic' : 'normal',
+              textDecoration: editingTextEl.underline ? 'underline' : 'none',
+              textAlign: editingTextEl.align,
+              color: adaptiveColor,
+              caretColor: adaptiveColor,
+              backgroundColor: hasHighlight ? editingTextEl.style.fillColor : 'transparent',
+              borderRadius: hasHighlight ? `${6 * camera.zoom}px` : '0px',
+              lineHeight: editingTextEl.lineHeight,
+              border: 'none',
+              outline: 'none',
+              boxShadow: 'none',
+              resize: 'none',
+              overflow: 'hidden',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            }}
+            className="z-30"
+          />
+        );
+      })()}
 
       {/* Teaching Mode Spotlight Overlay */}
       {spotlightEnabled && spotlightPos && (
