@@ -44,7 +44,6 @@ import {
   resolveAdaptiveColor,
   resolveConnectorEndpoints,
   sanitizeSvgMarkup,
-  snapValueToGrid,
   splitStrokeByEraser,
   transformStrokePoints,
   translateStrokePoints,
@@ -1705,8 +1704,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     const target = elements.find((el) => el.id === elementId && !el.locked);
     if (!target) return;
     const now = Date.now();
-    const safeW = Math.max(24, nextBox.width);
-    const safeH = Math.max(20, nextBox.height);
+    const safeW = Math.max(8, nextBox.width);
+    const safeH = Math.max(8, nextBox.height);
 
     let updated: CanvasElement;
     if (target.type === 'stroke') {
@@ -1900,10 +1899,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   },
 
   addBasicShape: (kind, x, y, width, height, extra) => {
-    const { file, activePageId, elements, inkColor, snapToGrid } = get();
+    const { file, activePageId, elements, inkColor } = get();
     if (!file || !activePageId) return null;
-    const sx = snapToGrid ? snapValueToGrid(x, 16) : x;
-    const sy = snapToGrid ? snapValueToGrid(y, 16) : y;
     const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
     const now = Date.now();
     const isSticky = kind === 'sticky';
@@ -1925,10 +1922,10 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       locked: false,
       visible: true,
       transform: {
-        x: sx,
-        y: sy,
-        width: Math.max(40, width),
-        height: Math.max(32, height),
+        x,
+        y,
+        width: Math.max(8, width),
+        height: Math.max(8, height),
         rotation: 0,
         scaleX: 1,
         scaleY: 1,
@@ -2021,8 +2018,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       transform: {
         x,
         y,
-        width: Math.max(200, width),
-        height: Math.max(140, height),
+        width: Math.max(40, width),
+        height: Math.max(40, height),
         rotation: 0,
         scaleX: 1,
         scaleY: 1,

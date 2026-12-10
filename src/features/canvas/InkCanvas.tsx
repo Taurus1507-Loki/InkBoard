@@ -1094,8 +1094,8 @@ export function InkCanvas() {
     return {
       x: resizableElement.transform.x + dx,
       y: resizableElement.transform.y + dy,
-      width: Math.max(24, resizableElement.transform.width),
-      height: Math.max(20, resizableElement.transform.height),
+      width: Math.max(8, resizableElement.transform.width),
+      height: Math.max(8, resizableElement.transform.height),
     };
   }, [dragOffset, resizableElement, resizePreview]);
 
@@ -1887,7 +1887,7 @@ export function InkCanvas() {
       }
       setResizePreview({
         elementId,
-        rect: computeResizedRect(startRect, handle, dx, dy, 24),
+        rect: computeResizedRect(startRect, handle, dx, dy, 8),
       });
       return;
     }
@@ -1944,7 +1944,20 @@ export function InkCanvas() {
     }
 
     if ((activeTool === 'frame' || SHAPE_TOOL_MAP[activeTool]) && activeDrawPointerIdRef.current === e.pointerId && shapeDraft) {
-      setShapeDraft({ ...shapeDraft, end: clampedWorldPt });
+      let nextEnd = clampedWorldPt;
+      if (e.shiftKey || shiftPressed) {
+        const dx = clampedWorldPt.x - shapeDraft.start.x;
+        const dy = clampedWorldPt.y - shapeDraft.start.y;
+        const side = Math.max(Math.abs(dx), Math.abs(dy));
+        nextEnd = clampPointToFixedPage(
+          {
+            x: shapeDraft.start.x + (dx >= 0 ? side : -side),
+            y: shapeDraft.start.y + (dy >= 0 ? side : -side),
+          },
+          activePage,
+        );
+      }
+      setShapeDraft({ ...shapeDraft, end: nextEnd });
       return;
     }
 
@@ -2196,24 +2209,29 @@ export function InkCanvas() {
       } else if (activeTool === 'frame' && shapeDraft) {
         const d = shapeDraft;
         setShapeDraft(null);
-        if (!cancelled) {
+        const w = Math.abs(d.end.x - d.start.x);
+        const h = Math.abs(d.end.y - d.start.y);
+        if (!cancelled && (w >= 8 || h >= 8)) {
           addFrame(
             Math.min(d.start.x, d.end.x),
             Math.min(d.start.y, d.end.y),
-            Math.max(280, Math.abs(d.end.x - d.start.x)),
-            Math.max(200, Math.abs(d.end.y - d.start.y)),
+            Math.max(40, w),
+            Math.max(40, h),
           );
         }
       } else if (SHAPE_TOOL_MAP[activeTool] && shapeDraft) {
         const d = shapeDraft;
         setShapeDraft(null);
-        if (!cancelled) {
+        const w = Math.abs(d.end.x - d.start.x);
+        const h = Math.abs(d.end.y - d.start.y);
+        // Never spawn a default large figure on a bare click — only create at the exact dragged size!
+        if (!cancelled && (w >= 4 || h >= 4)) {
           addBasicShape(
             SHAPE_TOOL_MAP[activeTool]!,
             Math.min(d.start.x, d.end.x),
             Math.min(d.start.y, d.end.y),
-            Math.max(120, Math.abs(d.end.x - d.start.x)),
-            Math.max(64, Math.abs(d.end.y - d.start.y)),
+            Math.max(8, w),
+            Math.max(8, h),
           );
         }
       }
@@ -2617,19 +2635,68 @@ export function InkCanvas() {
               listening={false}
             />
           )}
-          {shapeDraft && (
-            <Rect
-              x={Math.min(shapeDraft.start.x, shapeDraft.end.x)}
-              y={Math.min(shapeDraft.start.y, shapeDraft.end.y)}
-              width={Math.abs(shapeDraft.end.x - shapeDraft.start.x)}
-              height={Math.abs(shapeDraft.end.y - shapeDraft.start.y)}
-              stroke={effectiveInkColor}
-              strokeWidth={2 / camera.zoom}
-              dash={[6 / camera.zoom, 4 / camera.zoom]}
-              fill="transparent"
-              listening={false}
-            />
-          )}
+          {shapeDraft && (() => {
+            const sx = Math.min(shapeDraft.start.x, shapeDraft.end.x);
+            const sy = Math.min(shapeDraft.start.y, shapeDraft.end.y);
+            const sw = Math.abs(shapeDraft.end.x - shapeDraft.start.x);
+            const sh = Math.abs(shapeDraft.end.y - shapeDraft.start.y);
+            if (sw < 2 && sh < 2) return null;
+            const kind = SHAPE_TOOL_MAP[activeTool];
+            if (kind === 'ellipse') {
+              return (
+                <Ellipse
+                  x={sx + sw / 2}
+                  y={sy + sh / 2}
+                  radiusX={Math.max(1, sw / 2)}
+                  radiusY={Math.max(1, sh / 2)}
+                  stroke={effectiveInkColor}
+                  strokeWidth={2 / camera.zoom}
+                  dash={[6 / camera.zoom, 4 / camera.zoom]}
+                  fill="transparent"
+                  listening={false}
+                />
+              );
+            }
+            if (kind === 'diamond') {
+              return (
+                <Line
+                  points={[sx + sw / 2, sy, sx + sw, sy + sh / 2, sx + sw / 2, sy + sh, sx, sy + sh / 2]}
+                  closed
+                  stroke={effectiveInkColor}
+                  strokeWidth={2 / camera.zoom}
+                  dash={[6 / camera.zoom, 4 / camera.zoom]}
+                  fill="transparent"
+                  listening={false}
+                />
+              );
+            }
+            if (kind === 'triangle') {
+              return (
+                <Line
+                  points={[sx + sw / 2, sy, sx + sw, sy + sh, sx, sy + sh]}
+                  closed
+                  stroke={effectiveInkColor}
+                  strokeWidth={2 / camera.zoom}
+                  dash={[6 / camera.zoom, 4 / camera.zoom]}
+                  fill="transparent"
+                  listening={false}
+                />
+              );
+            }
+            return (
+              <Rect
+                x={sx}
+                y={sy}
+                width={sw}
+                height={sh}
+                stroke={effectiveInkColor}
+                strokeWidth={2 / camera.zoom}
+                dash={[6 / camera.zoom, 4 / camera.zoom]}
+                fill="transparent"
+                listening={false}
+              />
+            );
+          })()}
           {connectorDraft &&
             (connectorDraft.endArrow === 'none' ? (
               <Line
