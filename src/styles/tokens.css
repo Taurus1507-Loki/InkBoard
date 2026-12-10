@@ -4,6 +4,7 @@
 
 :root,
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-app: #121316;
   --bg-canvas: #1b1c1e;
   --bg-surface: #1e2025;
@@ -46,6 +47,7 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --bg-app: #f1f5f9;
   --bg-canvas: #ffffff;
   --bg-surface: #ffffff;
@@ -88,6 +90,12 @@ body,
   padding: 0;
   font-family: var(--font-sans);
   background-color: var(--bg-app);
+  color: var(--text-primary);
+}
+
+select option,
+select optgroup {
+  background-color: var(--bg-surface-elevated);
   color: var(--text-primary);
 }
 
