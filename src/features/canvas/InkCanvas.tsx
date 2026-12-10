@@ -807,6 +807,19 @@ function computeResizedRect(
   return { x, y, width, height };
 }
 
+function isPointInsideFixedPage(pt: Point2D, page: Page | null): boolean {
+  if (!page || page.kind !== 'fixed') return true;
+  return pt.x >= 0 && pt.x <= page.width && pt.y >= 0 && pt.y <= page.height;
+}
+
+function clampPointToFixedPage(pt: Point2D, page: Page | null): Point2D {
+  if (!page || page.kind !== 'fixed') return pt;
+  return {
+    x: Math.max(0, Math.min(page.width, pt.x)),
+    y: Math.max(0, Math.min(page.height, pt.y)),
+  };
+}
+
 export function InkCanvas() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const liveStrokePathRef = useRef<Konva.Path | null>(null);
@@ -829,6 +842,8 @@ export function InkCanvas() {
     angleDeg?: number;
   } | null>(null);
   const [hoverResizeCursor, setHoverResizeCursor] = useState<string | null>(null);
+  const [hoverOutsidePage, setHoverOutsidePage] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
   const [textDraft, setTextDraft] = useState<string>('');
   const textDraftRef = useRef<string>('');
   const activeEditIdRef = useRef<string | null>(null);
@@ -1399,6 +1414,37 @@ export function InkCanvas() {
       return;
     }
 
+    // On fixed notebook pages, clicking/dragging OUTSIDE the page sheet pans the page smoothly
+    // (up, down, left, right) and blocks creating text, ink, figures, arrows, lines, or frames outside!
+    if (
+      activePage?.kind === 'fixed' &&
+      (e.button === 0 || e.pointerType !== 'mouse')
+    ) {
+      const clickWorld = screenToWorld(screenPt, camera);
+      const handleHitR = 14 / camera.zoom;
+      const onRotateKnob =
+        activeTool === 'select' &&
+        ((rotateHandlePos &&
+          Math.hypot(rotateHandlePos.x - clickWorld.x, rotateHandlePos.y - clickWorld.y) <=
+            handleHitR) ||
+          (selectedConnectorHandles &&
+            Math.hypot(
+              selectedConnectorHandles.rotateKnob.x - clickWorld.x,
+              selectedConnectorHandles.rotateKnob.y - clickWorld.y,
+            ) <= handleHitR));
+      if (!onRotateKnob && !isPointInsideFixedPage(clickWorld, activePage)) {
+        e.preventDefault();
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Synthetic pointer events
+        }
+        panStartRef.current = { screen: screenPt, camera: { x: camera.x, y: camera.y } };
+        setIsPanning(true);
+        return;
+      }
+    }
+
     // Handle Text tool BEFORE setPointerCapture so clicking creates/edits & focuses the editor cleanly!
     if (activeTool === 'text' && (e.button === 0 || e.pointerType !== 'mouse')) {
       e.preventDefault();
@@ -1760,6 +1806,13 @@ export function InkCanvas() {
     }
 
     const worldPt = screenToWorld(screenPt, camera);
+    const clampedWorldPt = clampPointToFixedPage(worldPt, activePage);
+    if (activePage?.kind === 'fixed') {
+      const outside = !isPointInsideFixedPage(worldPt, activePage);
+      if (outside !== hoverOutsidePage) setHoverOutsidePage(outside);
+    } else if (hoverOutsidePage) {
+      setHoverOutsidePage(false);
+    }
 
     // Active Line/Arrow midpoint rotation drag (hold Shift to snap 15° increments)
     if (connectorRotateDragRef.current && activeDrawPointerIdRef.current === e.pointerId) {
@@ -1879,7 +1932,7 @@ export function InkCanvas() {
       connectorDraft
     ) {
       const startPt = connectorDraft.startBinding.fallbackPoint;
-      let nextEnd = worldPt;
+      let nextEnd = clampedWorldPt;
       if (Math.abs(nextEnd.y - startPt.y) < 8) {
         nextEnd = { x: nextEnd.x, y: startPt.y };
       } else if (Math.abs(nextEnd.x - startPt.x) < 8) {
@@ -1890,7 +1943,7 @@ export function InkCanvas() {
     }
 
     if ((activeTool === 'frame' || SHAPE_TOOL_MAP[activeTool]) && activeDrawPointerIdRef.current === e.pointerId && shapeDraft) {
-      setShapeDraft({ ...shapeDraft, end: worldPt });
+      setShapeDraft({ ...shapeDraft, end: clampedWorldPt });
       return;
     }
 
@@ -1917,7 +1970,7 @@ export function InkCanvas() {
       const samples = coalesced.length > 0 ? coalesced : [nativeEvent];
       for (const sample of samples) {
         const sp = getLocalScreenPoint(sample.clientX, sample.clientY);
-        const wp = screenToWorld(sp, camera);
+        const wp = clampPointToFixedPage(screenToWorld(sp, camera), activePage);
         const pressure =
           drawUsedRealPressureRef.current && Number.isFinite(sample.pressure)
             ? Math.max(0.05, Math.min(1, sample.pressure))
@@ -2048,7 +2101,10 @@ export function InkCanvas() {
 
     activePointersRef.current.delete(pointerId);
     if (activePointersRef.current.size < 2) pinchStartRef.current = null;
-    if (panStartRef.current && activePointersRef.current.size === 0) panStartRef.current = null;
+    if (panStartRef.current && activePointersRef.current.size === 0) {
+      panStartRef.current = null;
+      setIsPanning(false);
+    }
 
     if (activeDrawPointerIdRef.current === pointerId) {
       activeDrawPointerIdRef.current = null;
@@ -2226,15 +2282,17 @@ export function InkCanvas() {
 
   const gridColor = theme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.08)';
   const cursorClass =
-    spacePressed || activeTool === 'hand'
-      ? 'cursor-grab active:cursor-grabbing'
-      : activeTool === 'eraser'
-        ? 'cursor-none'
-        : activeTool === 'text'
-          ? 'cursor-text'
-          : activeTool === 'select'
-            ? 'cursor-default'
-            : 'cursor-crosshair';
+    isPanning
+      ? 'cursor-grabbing'
+      : spacePressed || activeTool === 'hand' || hoverOutsidePage
+        ? 'cursor-grab active:cursor-grabbing'
+        : activeTool === 'eraser'
+          ? 'cursor-none'
+          : activeTool === 'text'
+            ? 'cursor-text'
+            : activeTool === 'select'
+              ? 'cursor-default'
+              : 'cursor-crosshair';
 
   const textEditorScreenPos = editingTextEl
     ? worldToScreen({ x: editingTextEl.transform.x, y: editingTextEl.transform.y }, camera)
@@ -2294,7 +2352,13 @@ export function InkCanvas() {
         </Layer>
 
         {/* Layer 1: Committed Frames, Shapes, Connectors, Strokes, Text, Images */}
-        <Layer listening={false}>
+        <Layer
+          listening={false}
+          clipX={activePage?.kind === 'fixed' ? 0 : undefined}
+          clipY={activePage?.kind === 'fixed' ? 0 : undefined}
+          clipWidth={activePage?.kind === 'fixed' ? activePage.width : undefined}
+          clipHeight={activePage?.kind === 'fixed' ? activePage.height : undefined}
+        >
           {visibleElements.map((rawEl) => {
             let el = rawEl;
             if (resizePreview && resizePreview.elementId === rawEl.id) {

@@ -121,7 +121,10 @@ export function clampFixedPageCamera(
 
   let x: number;
   if (scaledW <= availW) {
-    x = pad.left + (availW - scaledW) / 2;
+    // Draggable smoothly left/right strictly inside the visible safe frame (never truncates off-screen)
+    const minX = pad.left;
+    const maxX = stageWidth - pad.right - scaledW;
+    x = Math.min(maxX, Math.max(minX, camera.x));
   } else {
     const minX = stageWidth - pad.right - scaledW;
     const maxX = pad.left;
@@ -130,7 +133,10 @@ export function clampFixedPageCamera(
 
   let y: number;
   if (scaledH <= availH) {
-    y = pad.top + (availH - scaledH) / 2;
+    // Draggable smoothly up/down strictly inside the visible safe frame (never truncates off-screen)
+    const minY = pad.top;
+    const maxY = stageHeight - pad.bottom - scaledH;
+    y = Math.min(maxY, Math.max(minY, camera.y));
   } else {
     const minY = stageHeight - pad.bottom - scaledH;
     const maxY = pad.top;

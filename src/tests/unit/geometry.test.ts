@@ -251,11 +251,15 @@ describe('CommandHistory undo/redo transactions', () => {
     expect(fit.x + 794 * fit.zoom).toBeLessThanOrEqual(1024 - pad.right + 0.01);
     expect(fit.y + 1123 * fit.zoom).toBeLessThanOrEqual(700 - pad.bottom + 0.01);
 
-    // Trying to pan off-screen or zoom smaller than full-page Fit locks it rigidly centered at fitZoom
+    // Trying to pan off-screen or zoom smaller than full-page Fit clamps strictly inside the safe frame
     const triedOffscreen = clampFixedPageCamera({ x: -500, y: 900, zoom: 0.2 }, 794, 1123, 1024, 700, pad);
     expect(triedOffscreen.zoom).toBeCloseTo(fit.zoom, 4);
-    expect(triedOffscreen.x).toBeCloseTo(fit.x, 2);
-    expect(triedOffscreen.y).toBeCloseTo(fit.y, 2);
+    expect(triedOffscreen.x).toBe(pad.left);
+    expect(triedOffscreen.y).toBeCloseTo(700 - pad.bottom - 1123 * fit.zoom, 2);
+
+    // Dragging inside the safe frame moves smoothly left/right without truncating
+    const draggedRight = clampFixedPageCamera({ x: fit.x + 80, y: fit.y, zoom: fit.zoom }, 794, 1123, 1024, 700, pad);
+    expect(draggedRight.x).toBeCloseTo(fit.x + 80, 2);
 
     // When zoomed in larger than viewport, panning is clamped strictly to page edges
     const zoomed = clampFixedPageCamera({ x: 500, y: -5000, zoom: 2 }, 794, 1123, 1024, 700, pad);

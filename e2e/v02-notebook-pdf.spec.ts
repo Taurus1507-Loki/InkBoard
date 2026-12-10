@@ -49,12 +49,14 @@ test.describe('V0.2 Notebook & Multi-Page PDF Annotation Gate', () => {
     // Wait for 3 pages total (initial page + 2 imported PDF pages)
     await expect(page.getByTestId('page-indicator')).toContainText('/ 3');
 
-    // 4. Annotate PDF Page 1 with ink
+    // 4. Annotate PDF Page 1 with ink (centered inside the fixed PDF sheet)
     const box = await surface.boundingBox();
     expect(box).not.toBeNull();
-    await page.mouse.move(box!.x + 160, box!.y + 200);
+    const cx = box!.x + box!.width / 2;
+    const cy = box!.y + box!.height / 2;
+    await page.mouse.move(cx - 60, cy - 40);
     await page.mouse.down();
-    await page.mouse.move(box!.x + 360, box!.y + 210, { steps: 8 });
+    await page.mouse.move(cx + 60, cy - 30, { steps: 8 });
     await page.mouse.up();
     await expect(page.getByTestId('element-count')).toHaveText('1 strokes');
 
@@ -62,9 +64,9 @@ test.describe('V0.2 Notebook & Multi-Page PDF Annotation Gate', () => {
     await page.getByRole('button', { name: 'Next page' }).click();
     await expect(page.getByTestId('page-indicator')).toHaveText('Page 3 / 3');
     await page.getByRole('button', { name: 'Color Lime' }).click();
-    await page.mouse.move(box!.x + 180, box!.y + 240);
+    await page.mouse.move(cx - 50, cy);
     await page.mouse.down();
-    await page.mouse.move(box!.x + 380, box!.y + 260, { steps: 8 });
+    await page.mouse.move(cx + 70, cy + 20, { steps: 8 });
     await page.mouse.up();
     await expect(page.getByTestId('element-count')).toHaveText('1 strokes');
 
