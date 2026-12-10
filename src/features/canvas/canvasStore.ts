@@ -1231,11 +1231,13 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     const nextPages = pages.map((p) => {
       if (p.id !== pageId) return p;
       const nextPreset: PageSizePreset = patch.sizePreset ?? p.sizePreset;
-      const nextOrient: PageOrientation = patch.orientation ?? p.orientation;
+      let nextOrient: PageOrientation = patch.orientation ?? p.orientation;
       const nextTemplate: PaperTemplate = patch.template ?? p.template;
-      let width = patch.width ?? p.width;
-      let height = patch.height ?? p.height;
-      if (patch.sizePreset || patch.orientation) {
+      let width = patch.width !== undefined ? Math.max(200, Math.min(6000, Math.round(patch.width))) : p.width;
+      let height = patch.height !== undefined ? Math.max(200, Math.min(6000, Math.round(patch.height))) : p.height;
+      if (patch.width !== undefined || patch.height !== undefined) {
+        nextOrient = width >= height ? 'landscape' : 'portrait';
+      } else if (patch.sizePreset || patch.orientation) {
         const dims = resolvePageDimensions(nextPreset, nextOrient, { width, height });
         width = dims.width;
         height = dims.height;

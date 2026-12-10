@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Bookmark,
   Copy,
@@ -28,6 +28,29 @@ export function PageSidebar() {
   const importPdfFile = useCanvasStore((s) => s.importPdfFile);
 
   const activePage = pages.find((p) => p.id === activePageId) ?? pages[0] ?? null;
+
+  const [customWidth, setCustomWidth] = useState(String(activePage?.width ?? 794));
+  const [customHeight, setCustomHeight] = useState(String(activePage?.height ?? 1123));
+
+  useEffect(() => {
+    if (!activePage) return;
+    setCustomWidth(String(activePage.width));
+    setCustomHeight(String(activePage.height));
+  }, [activePage?.id, activePage?.width, activePage?.height, activePage]);
+
+  const applyCustomDimensions = () => {
+    if (!activePage) return;
+    const w = Math.max(200, Math.min(6000, Number(customWidth) || activePage.width));
+    const h = Math.max(200, Math.min(6000, Number(customHeight) || activePage.height));
+    setCustomWidth(String(Math.round(w)));
+    setCustomHeight(String(Math.round(h)));
+    void updatePageProps(activePage.id, {
+      kind: 'fixed',
+      sizePreset: 'custom',
+      width: Math.round(w),
+      height: Math.round(h),
+    });
+  };
 
   const displayedPages = onlyBookmarked ? pages.filter((p) => p.bookmarked) : pages;
 
@@ -227,18 +250,125 @@ export function PageSidebar() {
             </select>
             <select
               aria-label="Page orientation"
+              disabled={activePage.kind === 'infinite'}
               value={activePage.orientation}
               onChange={(e) =>
                 void updatePageProps(activePage.id, {
                   orientation: e.target.value as PageOrientation,
                 })
               }
-              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-1.5 py-1 text-[11px] text-[var(--text-primary)]"
+              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-1.5 py-1 text-[11px] text-[var(--text-primary)] disabled:opacity-40"
             >
               <option value="portrait">Portrait</option>
               <option value="landscape">Landscape</option>
             </select>
           </div>
+
+          {(activePage.sizePreset === 'custom' || activePage.kind === 'infinite') && (
+            <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/70 p-2">
+              <div className="grid grid-cols-2 gap-1.5">
+                <label className="space-y-0.5">
+                  <span className="text-[10px] text-[var(--text-muted)]">Width (px)</span>
+                  <input
+                    type="number"
+                    min={200}
+                    max={6000}
+                    step={10}
+                    aria-label="Custom page width"
+                    value={customWidth}
+                    onChange={(e) => setCustomWidth(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') applyCustomDimensions();
+                    }}
+                    className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-1 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+                  />
+                </label>
+                <label className="space-y-0.5">
+                  <span className="text-[10px] text-[var(--text-muted)]">Height (px)</span>
+                  <input
+                    type="number"
+                    min={200}
+                    max={6000}
+                    step={10}
+                    aria-label="Custom page height"
+                    value={customHeight}
+                    onChange={(e) => setCustomHeight(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') applyCustomDimensions();
+                    }}
+                    className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-1.5 py-1 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+                  />
+                </label>
+              </div>
+              <button
+                type="button"
+                onClick={applyCustomDimensions}
+                className="w-full rounded bg-[var(--accent-primary)] py-1 text-[11px] font-medium text-white hover:bg-[var(--accent-primary-hover)]"
+              >
+                Apply Size
+              </button>
+              <div className="grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updatePageProps(activePage.id, {
+                      kind: 'fixed',
+                      sizePreset: 'custom',
+                      width: 1280,
+                      height: 720,
+                    })
+                  }
+                  className="rounded border border-[var(--border-subtle)] px-1.5 py-1 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  16:9 Slide
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updatePageProps(activePage.id, {
+                      kind: 'fixed',
+                      sizePreset: 'custom',
+                      width: 1400,
+                      height: 900,
+                    })
+                  }
+                  className="rounded border border-[var(--border-subtle)] px-1.5 py-1 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  Wide Note
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updatePageProps(activePage.id, {
+                      kind: 'fixed',
+                      sizePreset: 'custom',
+                      width: 1000,
+                      height: 1000,
+                    })
+                  }
+                  className="rounded border border-[var(--border-subtle)] px-1.5 py-1 text-[10px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  Square
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void updatePageProps(activePage.id, {
+                      kind: activePage.kind === 'infinite' ? 'fixed' : 'infinite',
+                      sizePreset: 'custom',
+                    })
+                  }
+                  className={`rounded border px-1.5 py-1 text-[10px] font-medium ${
+                    activePage.kind === 'infinite'
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)] text-[var(--text-primary)]'
+                      : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {activePage.kind === 'infinite' ? 'Infinite ✓' : 'Infinite'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </aside>
