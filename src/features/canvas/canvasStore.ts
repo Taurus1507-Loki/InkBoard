@@ -254,6 +254,7 @@ interface CanvasEditorState {
     startBinding: ConnectorBinding,
     endBinding: ConnectorBinding,
     routing?: ConnectorRouting,
+    endArrow?: 'none' | 'arrow' | 'triangle' | 'diamond',
   ) => string | null;
   addFrame: (x: number, y: number, width: number, height: number, title?: string) => string | null;
   insertManualTemplate: (templateId: string) => void;
@@ -1257,7 +1258,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     return shape.id;
   },
 
-  addConnector: (startBinding, endBinding, routing = 'straight') => {
+  addConnector: (startBinding, endBinding, routing = 'straight', endArrow = 'arrow') => {
     const { file, activePageId, elements, inkColor } = get();
     if (!file || !activePageId) return null;
     const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
@@ -1274,7 +1275,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       endBinding,
       waypoints: [],
       startArrow: 'none',
-      endArrow: 'arrow',
+      endArrow,
       label: '',
       zIndex: maxZ + 1,
       locked: false,
@@ -1285,7 +1286,12 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       updatedAt: now,
     };
     executeSceneCommand(
-      createAddElementsCommand(createId(), activePageId, [conn], 'Add connector'),
+      createAddElementsCommand(
+        createId(),
+        activePageId,
+        [conn],
+        endArrow === 'none' ? 'Add line' : 'Add arrow',
+      ),
       get,
       set,
     );
@@ -1725,6 +1731,30 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
             width: Math.max(1, bbox[2] - bbox[0]),
             height: Math.max(1, bbox[3] - bbox[1]),
           },
+          updatedAt: now,
+        };
+      }
+      if (el.type === 'connector') {
+        return {
+          ...el,
+          startBinding: el.startBinding.elementId
+            ? el.startBinding
+            : {
+                ...el.startBinding,
+                fallbackPoint: {
+                  x: el.startBinding.fallbackPoint.x + dx,
+                  y: el.startBinding.fallbackPoint.y + dy,
+                },
+              },
+          endBinding: el.endBinding.elementId
+            ? el.endBinding
+            : {
+                ...el.endBinding,
+                fallbackPoint: {
+                  x: el.endBinding.fallbackPoint.x + dx,
+                  y: el.endBinding.fallbackPoint.y + dy,
+                },
+              },
           updatedAt: now,
         };
       }

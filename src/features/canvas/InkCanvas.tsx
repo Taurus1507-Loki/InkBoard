@@ -682,8 +682,6 @@ const SHAPE_TOOL_MAP: Partial<Record<string, ShapeKind>> = {
   cloud: 'cloud',
   sticky: 'sticky',
   swimlane: 'swimlane',
-  line: 'line',
-  arrow: 'arrow',
 };
 
 type ResizeHandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -780,6 +778,7 @@ export function InkCanvas() {
   const [connectorDraft, setConnectorDraft] = useState<{
     startBinding: ConnectorBinding;
     endPoint: Point2D;
+    endArrow: 'none' | 'arrow';
   } | null>(null);
   const [laserTrail, setLaserTrail] = useState<Point2D[]>([]);
   const [spotlightPos, setSpotlightPos] = useState<Point2D | null>(null);
@@ -1223,9 +1222,10 @@ export function InkCanvas() {
       return;
     }
 
-    if (activeTool === 'connector') {
+    if (activeTool === 'connector' || activeTool === 'arrow' || activeTool === 'line') {
       activeDrawPointerIdRef.current = e.pointerId;
-      const srcShape = findTargetShapeForPort(worldPt);
+      const isPlainLine = activeTool === 'line';
+      const srcShape = isPlainLine ? null : findTargetShapeForPort(worldPt);
       if (srcShape) {
         const nearest = findNearestPort(srcShape, worldPt);
         setConnectorDraft({
@@ -1235,11 +1235,13 @@ export function InkCanvas() {
             fallbackPoint: nearest.point,
           },
           endPoint: worldPt,
+          endArrow: 'arrow',
         });
       } else {
         setConnectorDraft({
           startBinding: { elementId: null, portId: null, fallbackPoint: worldPt },
           endPoint: worldPt,
+          endArrow: isPlainLine ? 'none' : 'arrow',
         });
       }
       return;
@@ -1337,9 +1339,14 @@ export function InkCanvas() {
         } else if (!selectedSet.has(hit.id)) {
           setSelectedIds([effectiveId]);
         }
-        if (!hit.locked && hit.type !== 'connector') {
-          dragSelectStartRef.current = worldPt;
-          setDragOffset({ x: 0, y: 0 });
+        if (!hit.locked) {
+          const canDragConnector =
+            hit.type !== 'connector' ||
+            (!hit.startBinding.elementId && !hit.endBinding.elementId);
+          if (canDragConnector) {
+            dragSelectStartRef.current = worldPt;
+            setDragOffset({ x: 0, y: 0 });
+          }
         }
       } else {
         setSelectedIds([]);
@@ -1448,8 +1455,19 @@ export function InkCanvas() {
       return;
     }
 
-    if (activeTool === 'connector' && activeDrawPointerIdRef.current === e.pointerId && connectorDraft) {
-      setConnectorDraft({ ...connectorDraft, endPoint: worldPt });
+    if (
+      (activeTool === 'connector' || activeTool === 'arrow' || activeTool === 'line') &&
+      activeDrawPointerIdRef.current === e.pointerId &&
+      connectorDraft
+    ) {
+      const startPt = connectorDraft.startBinding.fallbackPoint;
+      let nextEnd = worldPt;
+      if (Math.abs(nextEnd.y - startPt.y) < 8) {
+        nextEnd = { x: nextEnd.x, y: startPt.y };
+      } else if (Math.abs(nextEnd.x - startPt.x) < 8) {
+        nextEnd = { x: startPt.x, y: nextEnd.y };
+      }
+      setConnectorDraft({ ...connectorDraft, endPoint: nextEnd });
       return;
     }
 
@@ -1570,14 +1588,17 @@ export function InkCanvas() {
             selectByMarquee(box);
           }
         }
-      } else if (activeTool === 'connector' && connectorDraft) {
+      } else if (
+        (activeTool === 'connector' || activeTool === 'arrow' || activeTool === 'line') &&
+        connectorDraft
+      ) {
         const draft = connectorDraft;
         setConnectorDraft(null);
         if (!cancelled) {
-          const targetShape = findTargetShapeForPort(draft.endPoint);
+          const isPlainLine = draft.endArrow === 'none';
+          const targetShape = isPlainLine ? null : findTargetShapeForPort(draft.endPoint);
           const startPt = draft.startBinding.fallbackPoint;
           let snappedEnd = draft.endPoint;
-          // Snap nearly horizontal/vertical free arrows perfectly straight
           if (!targetShape) {
             if (Math.abs(snappedEnd.y - startPt.y) < 10) {
               snappedEnd = { x: snappedEnd.x, y: startPt.y };
@@ -1596,8 +1617,10 @@ export function InkCanvas() {
               })()
             : { elementId: null, portId: null, fallbackPoint: snappedEnd };
           const routing =
-            draft.startBinding.elementId && endBinding.elementId ? 'elbow' : 'straight';
-          addConnector(draft.startBinding, endBinding, routing);
+            !isPlainLine && draft.startBinding.elementId && endBinding.elementId
+              ? 'elbow'
+              : 'straight';
+          addConnector(draft.startBinding, endBinding, routing, draft.endArrow);
         }
       } else if (activeTool === 'frame' && shapeDraft) {
         const d = shapeDraft;
@@ -1927,23 +1950,36 @@ export function InkCanvas() {
               listening={false}
             />
           )}
-          {connectorDraft && (
-            <Arrow
-              points={[
-                connectorDraft.startBinding.fallbackPoint.x,
-                connectorDraft.startBinding.fallbackPoint.y,
-                connectorDraft.endPoint.x,
-                connectorDraft.endPoint.y,
-              ]}
-              stroke={effectiveInkColor}
-              fill={effectiveInkColor}
-              strokeWidth={2.5 / camera.zoom}
-              dash={[5 / camera.zoom, 4 / camera.zoom]}
-              pointerLength={10}
-              pointerWidth={8}
-              listening={false}
-            />
-          )}
+          {connectorDraft &&
+            (connectorDraft.endArrow === 'none' ? (
+              <Line
+                points={[
+                  connectorDraft.startBinding.fallbackPoint.x,
+                  connectorDraft.startBinding.fallbackPoint.y,
+                  connectorDraft.endPoint.x,
+                  connectorDraft.endPoint.y,
+                ]}
+                stroke={effectiveInkColor}
+                strokeWidth={2.5 / camera.zoom}
+                lineCap="round"
+                listening={false}
+              />
+            ) : (
+              <Arrow
+                points={[
+                  connectorDraft.startBinding.fallbackPoint.x,
+                  connectorDraft.startBinding.fallbackPoint.y,
+                  connectorDraft.endPoint.x,
+                  connectorDraft.endPoint.y,
+                ]}
+                stroke={effectiveInkColor}
+                fill={effectiveInkColor}
+                strokeWidth={2.5 / camera.zoom}
+                pointerLength={10}
+                pointerWidth={8}
+                listening={false}
+              />
+            ))}
           {snapGuides.map((g, i) =>
             g.orientation === 'vertical' ? (
               <Line
