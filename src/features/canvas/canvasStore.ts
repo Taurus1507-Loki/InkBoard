@@ -3,6 +3,7 @@ import {
   CURRENT_SCHEMA_VERSION,
   createId,
   type CanvasElement,
+  type CodeDiagramElement,
   type ConnectorBinding,
   type ConnectorElement,
   type ConnectorRouting,
@@ -22,6 +23,7 @@ import {
   type StrokeElement,
   type StrokePoint,
   type TextElement,
+  type ViewMode,
 } from '@/core/model';
 import {
   DEFAULT_INK_SWATCHES,
@@ -65,6 +67,10 @@ import {
 import { storeAssetBlob } from '@/storage/local/assetRepository';
 import { importPdfToNotebook } from '@/features/notebooks/pdfService';
 import { computeDeterministicElkLayout, type ElkDirection } from '@/workers/elkLayout';
+import {
+  convertMermaidFlowchartToFreeform,
+  type MermaidTheme,
+} from '@/features/diagrams/mermaidService';
 import { MANUAL_DIAGRAM_TEMPLATES } from './diagramTemplates';
 import type { EngineeringIconDef } from './engineeringIcons';
 
@@ -127,11 +133,15 @@ interface CanvasEditorState {
   showMinimap: boolean;
 
   // UI & Teaching mode
+  viewMode: ViewMode;
+  splitRatio: number;
   leftSidebarOpen: boolean;
   rightInspectorOpen: boolean;
   presentationMode: boolean;
   spotlightEnabled: boolean;
   editingTextId: string | null;
+  editingCodeDiagramId: string | null;
+  codeModalOpen: boolean;
 
   // ELK Auto-layout preview
   elkPreview: { direction: ElkDirection; positions: Record<string, Point2D> } | null;
@@ -169,6 +179,19 @@ interface CanvasEditorState {
   setShowMinimap: (show: boolean) => void;
   setLeftSidebarOpen: (open: boolean) => void;
   setRightInspectorOpen: (open: boolean) => void;
+  setViewMode: (mode: ViewMode) => void;
+  setSplitRatio: (ratio: number) => void;
+  openCodeDiagramModal: (elementId?: string | null) => void;
+  closeCodeDiagramModal: () => void;
+  upsertCodeDiagram: (payload: {
+    id?: string;
+    source: string;
+    theme: MermaidTheme;
+    rendererVersion: string;
+    lastValidSvg?: string;
+    lastError?: string | null;
+  }) => string | null;
+  convertMermaidToFreeform: (source: string) => void;
   setPresentationMode: (enabled: boolean) => void;
   setSpotlightEnabled: (enabled: boolean) => void;
   setEditingTextId: (id: string | null) => void;
@@ -289,7 +312,7 @@ function schedulePersist(
 function scheduleCameraPersist(get: () => CanvasEditorState) {
   if (cameraTimer) clearTimeout(cameraTimer);
   cameraTimer = setTimeout(() => {
-    const { file, activePageId, camera } = get();
+    const { file, activePageId, camera, viewMode, splitRatio } = get();
     if (!file) return;
     void persistCameraState({
       fileId: file.id,
@@ -297,8 +320,8 @@ function scheduleCameraPersist(get: () => CanvasEditorState) {
       x: camera.x,
       y: camera.y,
       zoom: camera.zoom,
-      splitRatio: 0.5,
-      viewMode: 'canvas',
+      splitRatio,
+      viewMode,
       updatedAt: Date.now(),
     });
   }, 300);
@@ -407,11 +430,15 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   snapToGrid: true,
   showMinimap: false,
 
+  viewMode: 'canvas',
+  splitRatio: 0.5,
   leftSidebarOpen: false,
   rightInspectorOpen: false,
   presentationMode: false,
   spotlightEnabled: false,
   editingTextId: null,
+  editingCodeDiagramId: null,
+  codeModalOpen: false,
   elkPreview: null,
 
   camera: { x: 0, y: 0, zoom: 1 },
@@ -437,6 +464,13 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       : defaultCamera;
 
     const isWhiteboard = scene.file.mode === 'whiteboard';
+    const defaultViewMode: ViewMode =
+      scene.camera?.viewMode ??
+      (scene.file.mode === 'document'
+        ? 'document'
+        : scene.file.mode === 'hybrid'
+          ? 'split'
+          : 'canvas');
 
     set({
       loading: false,
@@ -445,6 +479,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       activePageId,
       elements: scene.elements,
       camera,
+      viewMode: defaultViewMode,
+      splitRatio: scene.camera?.splitRatio ?? 0.5,
       activeTool: isWhiteboard ? 'select' : 'pen',
       leftSidebarOpen: scene.pages.length > 1 || scene.file.mode === 'notebook',
       rightInspectorOpen: isWhiteboard,
@@ -562,6 +598,113 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   setShowMinimap: (showMinimap) => set({ showMinimap }),
   setLeftSidebarOpen: (leftSidebarOpen) => set({ leftSidebarOpen }),
   setRightInspectorOpen: (rightInspectorOpen) => set({ rightInspectorOpen }),
+  setViewMode: (viewMode) => {
+    set({ viewMode });
+    scheduleCameraPersist(get);
+  },
+  setSplitRatio: (splitRatio) => {
+    set({ splitRatio: Math.max(0.25, Math.min(0.75, splitRatio)) });
+    scheduleCameraPersist(get);
+  },
+  openCodeDiagramModal: (elementId = null) =>
+    set({ editingCodeDiagramId: elementId, codeModalOpen: true }),
+  closeCodeDiagramModal: () => set({ codeModalOpen: false, editingCodeDiagramId: null }),
+
+  upsertCodeDiagram: (payload) => {
+    const { file, activePageId, elements } = get();
+    if (!file || !activePageId) return null;
+    const now = Date.now();
+
+    if (payload.id) {
+      const existing = elements.find(
+        (el): el is CodeDiagramElement => el.id === payload.id && el.type === 'code-diagram',
+      );
+      if (existing) {
+        const updated: CodeDiagramElement = {
+          ...existing,
+          source: payload.source,
+          theme: payload.theme,
+          rendererVersion: payload.rendererVersion,
+          lastValidSvg: payload.lastValidSvg ?? existing.lastValidSvg,
+          lastError: payload.lastError ?? null,
+          updatedAt: now,
+        };
+        executeSceneCommand(
+          createReplaceElementsCommand(
+            createId(),
+            activePageId,
+            [existing],
+            [updated],
+            'Update Mermaid diagram',
+          ),
+          get,
+          set,
+        );
+        return existing.id;
+      }
+    }
+
+    const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
+    const id = createId();
+    const block: CodeDiagramElement = {
+      id,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileId: file.id,
+      pageId: activePageId,
+      parentId: null,
+      type: 'code-diagram',
+      format: 'mermaid',
+      source: payload.source,
+      rendererVersion: payload.rendererVersion,
+      theme: payload.theme,
+      lastValidSvg: payload.lastValidSvg,
+      lastError: payload.lastError ?? null,
+      zIndex: maxZ + 1,
+      locked: false,
+      visible: true,
+      transform: { x: 100, y: 110, width: 460, height: 320, rotation: 0, scaleX: 1, scaleY: 1 },
+      style: {
+        strokeColor: '#3b82f6',
+        fillColor: '#16181d',
+        strokeWidth: 1.5,
+        opacity: 1,
+        cornerRadius: 10,
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, [block], 'Insert Mermaid diagram'),
+      get,
+      set,
+    );
+    set({ selectedIds: [id], activeTool: 'select' });
+    return id;
+  },
+
+  convertMermaidToFreeform: (source) => {
+    const { file, activePageId, elements } = get();
+    if (!file || !activePageId) return;
+    const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
+    const converted = convertMermaidFlowchartToFreeform(source, file.id, activePageId, maxZ);
+    if (converted.length === 0) {
+      set({
+        toastMessage:
+          'Convert-to-freeform supports flowchart edge syntax (e.g. A[Start] --> B[End]). Original code preserved.',
+      });
+      return;
+    }
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, converted, 'Convert Mermaid to freeform'),
+      get,
+      set,
+    );
+    set({
+      selectedIds: converted.filter((c) => c.type === 'shape').map((c) => c.id),
+      toastMessage: `Created ${converted.length} editable freeform elements (source preserved)`,
+    });
+  },
+
   setPresentationMode: (presentationMode) =>
     set({
       presentationMode,

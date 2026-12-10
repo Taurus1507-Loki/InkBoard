@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), aligned with the versioned roadmap in [`ROADMAP.md`](ROADMAP.md).
 
+## [0.4.0] — V0.4: Code Diagrams & Technical Documentation (2026-12-10)
+
+### Added
+- **Diagram-as-Code (Mermaid + Lazy CodeMirror 6)** (`src/features/diagrams/mermaidService.ts`, `CodeDiagramModal.tsx`): Deterministic Mermaid rendering (`securityLevel: 'strict'` + DOMPurify SVG sanitization), lazy-loaded CodeMirror 6 editor with line numbers, debounced live preview, manual render, theme switcher, error line-number extraction, strict retention of last valid SVG on parse error, copy/download source & SVG, 5 acceptance samples (Flowchart with decision, ERD with foreign keys, Sequence request/response, Class, State), and deterministic Flowchart-to-Freeform converter preserving original code.
+- **Technical Documentation Workspace (Tiptap / ProseMirror)** (`src/features/documents/DocumentWorkspace.tsx`, `docTemplates.ts`, `markdownCodec.ts`, `src/storage/local/documentRepository.ts`): Rich Markdown editor with headings, bold/italic, safe URL-validated links, bullet/ordered/task lists, tables, blockquotes, syntax-highlighted code blocks (`lowlight`), heading outline, find/replace, word count, read-only/printable view, `.md`/`.txt`/`.mmd` import, documented Markdown subset with lossy conversion warnings, and all 8 engineering templates (Technical Design Doc, ADR, API Design, System Design Interview, Database Design, Incident Postmortem, Project Plan, Study Notes).
+- **Combined File Split View & Live Stable-ID Embeds**: View switcher (`Canvas` | `Split` | `Doc`) with draggable split divider, persisted splitRatio/viewMode, movable Mermaid canvas blocks, and live stable-ID document embeds that automatically update on source edits and gracefully report missing references.
+- **Portable Export** (`src/export/portableExport.ts`): Export Markdown + fenced Mermaid source + linked `./assets/*.svg` diagrams as a portable `.zip` bundle via JSZip.
+
 ## [0.3.0] — V0.3: Engineering Canvas (Eraser-Style Visual Diagramming) (2026-12-10)
 
 ### Added

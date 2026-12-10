@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import {
   Check,
   Circle as CircleIcon,
+  Code2,
+  Columns2,
   Copy,
   Download,
   Eraser,
@@ -61,6 +63,8 @@ import {
 } from '@/export/exportService';
 import { renderPdfPageToDataUrl } from '@/features/notebooks/pdfService';
 import { PageSidebar } from '@/features/notebooks/PageSidebar';
+import { CodeDiagramModal } from '@/features/diagrams/CodeDiagramModal';
+import { DocumentWorkspace } from '@/features/documents/DocumentWorkspace';
 import { DiagramToolbarRail } from './DiagramToolbarRail';
 import { RightInspector } from './RightInspector';
 import { Minimap } from './Minimap';
@@ -121,6 +125,10 @@ export function EditorWorkspace() {
   const showGrid = useCanvasStore((s) => s.showGrid);
   const leftSidebarOpen = useCanvasStore((s) => s.leftSidebarOpen);
   const rightInspectorOpen = useCanvasStore((s) => s.rightInspectorOpen);
+  const viewMode = useCanvasStore((s) => s.viewMode);
+  const splitRatio = useCanvasStore((s) => s.splitRatio);
+  const codeModalOpen = useCanvasStore((s) => s.codeModalOpen);
+  const editingCodeDiagramId = useCanvasStore((s) => s.editingCodeDiagramId);
   const showMinimap = useCanvasStore((s) => s.showMinimap);
   const presentationMode = useCanvasStore((s) => s.presentationMode);
   const spotlightEnabled = useCanvasStore((s) => s.spotlightEnabled);
@@ -150,6 +158,13 @@ export function EditorWorkspace() {
   const setShowGrid = useCanvasStore((s) => s.setShowGrid);
   const setLeftSidebarOpen = useCanvasStore((s) => s.setLeftSidebarOpen);
   const setRightInspectorOpen = useCanvasStore((s) => s.setRightInspectorOpen);
+  const setViewMode = useCanvasStore((s) => s.setViewMode);
+  const setSplitRatio = useCanvasStore((s) => s.setSplitRatio);
+  const openCodeDiagramModal = useCanvasStore((s) => s.openCodeDiagramModal);
+  const closeCodeDiagramModal = useCanvasStore((s) => s.closeCodeDiagramModal);
+  const upsertCodeDiagram = useCanvasStore((s) => s.upsertCodeDiagram);
+  const convertMermaidToFreeform = useCanvasStore((s) => s.convertMermaidToFreeform);
+  const jumpToElement = useCanvasStore((s) => s.jumpToElement);
   const setPresentationMode = useCanvasStore((s) => s.setPresentationMode);
   const setSpotlightEnabled = useCanvasStore((s) => s.setSpotlightEnabled);
   const setCamera = useCanvasStore((s) => s.setCamera);
@@ -577,6 +592,47 @@ export function EditorWorkspace() {
             >
               <FileUp className="h-4 w-4 text-[var(--ink-amber)]" aria-hidden="true" />
             </button>
+            <button
+              type="button"
+              onClick={() => openCodeDiagramModal(null)}
+              data-testid="open-mermaid-editor-btn"
+              aria-label="Diagram as Code (Mermaid)"
+              title="Insert or edit Mermaid Diagram-as-Code"
+              className="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-white/95 hover:bg-white/15"
+            >
+              <Code2 className="h-4 w-4 text-[var(--ink-lime)]" aria-hidden="true" />
+              <span className="hidden lg:inline">Code</span>
+            </button>
+          </div>
+
+          {/* View Mode Switcher: Canvas | Split | Doc */}
+          <div
+            role="group"
+            aria-label="View mode"
+            className="hidden items-center rounded-lg bg-black/20 p-0.5 text-[11px] font-medium sm:flex"
+          >
+            {(
+              [
+                { id: 'canvas', label: 'Canvas' },
+                { id: 'split', label: 'Split' },
+                { id: 'document', label: 'Doc' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                data-testid={`view-mode-${m.id}`}
+                aria-pressed={viewMode === m.id}
+                onClick={() => setViewMode(m.id)}
+                className={`rounded-md px-2 py-1 ${
+                  viewMode === m.id
+                    ? 'bg-white text-[#1d4ed8]'
+                    : 'text-white/85 hover:bg-white/10'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
           </div>
 
           {/* Right: Save Status, Export, Present, Touch, Grid, Theme */}
@@ -696,11 +752,56 @@ export function EditorWorkspace() {
         </header>
       )}
 
-      {/* Body: Collapsible Page Sidebar + Canvas */}
+      {/* Body: Collapsible Page Sidebar + Document/Split/Canvas */}
       <div className="flex flex-1 overflow-hidden">
-        {!presentationMode && leftSidebarOpen && <PageSidebar />}
+        {!presentationMode && leftSidebarOpen && viewMode !== 'document' && <PageSidebar />}
 
-        <div className="relative flex-1 overflow-hidden">
+        {viewMode !== 'canvas' && (
+          <div
+            style={{ width: viewMode === 'split' ? `${splitRatio * 100}%` : '100%' }}
+            className="h-full shrink-0 overflow-hidden border-r border-[var(--border-subtle)]"
+          >
+            <DocumentWorkspace
+              fileId={resolvedFileId}
+              onOpenDiagramInCanvas={(elId) => {
+                if (viewMode === 'document') setViewMode('split');
+                jumpToElement(elId);
+              }}
+              onEditCodeDiagram={(diag) => openCodeDiagramModal(diag.id)}
+              onCreateCodeDiagram={() => openCodeDiagramModal(null)}
+            />
+          </div>
+        )}
+
+        {viewMode === 'split' && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize document and canvas split"
+            title="Drag to resize split"
+            onPointerDown={(e) => {
+              const startX = e.clientX;
+              const startRatio = splitRatio;
+              const onMove = (ev: PointerEvent) => {
+                const delta = (ev.clientX - startX) / Math.max(400, window.innerWidth);
+                setSplitRatio(startRatio + delta);
+              };
+              const onUp = () => {
+                window.removeEventListener('pointermove', onMove);
+                window.removeEventListener('pointerup', onUp);
+              };
+              window.addEventListener('pointermove', onMove);
+              window.addEventListener('pointerup', onUp);
+            }}
+            className="flex w-2 shrink-0 cursor-col-resize items-center justify-center bg-[var(--bg-surface)] hover:bg-[var(--accent-primary)]/40"
+          >
+            <Columns2 className="h-3 w-3 text-[var(--text-muted)]" />
+          </div>
+        )}
+
+        <div
+          className={`relative flex-1 overflow-hidden ${viewMode === 'document' ? 'hidden' : ''}`}
+        >
           {loading ? (
             <div className="flex h-full items-center justify-center text-sm text-[var(--text-secondary)]">
               Loading local workspace...
@@ -1185,8 +1286,26 @@ export function EditorWorkspace() {
         </div>
 
         {/* Right Properties, Layers & Auto-Layout Inspector (hides during handwriting) */}
-        {!presentationMode && rightInspectorOpen && <RightInspector />}
+        {!presentationMode && viewMode !== 'document' && rightInspectorOpen && <RightInspector />}
       </div>
+
+      {/* Mermaid Diagram-as-Code Modal */}
+      {codeModalOpen && (
+        <CodeDiagramModal
+          initialDiagram={
+            editingCodeDiagramId
+              ? ((elements.find(
+                  (e) => e.id === editingCodeDiagramId && e.type === 'code-diagram',
+                ) as import('@/core/model').CodeDiagramElement | undefined) ?? null)
+              : null
+          }
+          onClose={closeCodeDiagramModal}
+          onSave={(payload) => {
+            upsertCodeDiagram(payload);
+          }}
+          onConvertToFreeform={(src) => convertMermaidToFreeform(src)}
+        />
+      )}
 
       {/* Bottom Navigation, Page Switcher & Zoom Bar */}
       {!presentationMode && (

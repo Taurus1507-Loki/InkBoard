@@ -69,3 +69,16 @@
   - `npm run test:e2e`: **PASS** — 4/4 Chromium E2E tests passed (`phase0-smoke`, `v01-drawing-mvp`, `v02-notebook-pdf`, `v03-engineering-canvas`: System Architecture template insert, ELK Preview -> Apply -> Undo, Kubernetes engineering icon insert, Minimap & Export SVG check, 0 errors)
 - **Visual Verification**: Inspected `docs/screenshots/v03-engineering-canvas.png` — Eraser-inspired dark floating vertical left rail, System Architecture nodes + elbow connectors + cylinder DB, Right Inspector, and live Minimap rendering cleanly.
 - **Verdict**: **PASS** — Proceeding to V0.4 (Code Diagrams & Technical Documentation).
+
+---
+
+## V0.4 — Code Diagrams & Technical Documentation Gate — 2026-12-10 — PASS
+
+- **Commands Executed & Real Results**:
+  - `npm run lint`: **PASS** (0 errors, 0 warnings)
+  - `npm run typecheck`: **PASS** (0 errors)
+  - `npm test`: **PASS** — 8 test files, 27/27 tests passed (including all 8 engineering doc templates, Markdown <-> safe HTML codec & unsafe URL blocking, Mermaid samples & deterministic flowchart-to-freeform converter, and portable Markdown+SVG ZIP export)
+  - `npm run build`: **PASS** (lazy code-split chunks for Mermaid diagrams, CodeMirror 6, and ELK)
+  - `npm run test:e2e`: **PASS** — 5/5 Chromium E2E tests passed (`phase0-smoke`, `v01-drawing-mvp`, `v02-notebook-pdf`, `v03-engineering-canvas`, `v04-code-diagrams-docs`: Mermaid Flowchart rendering, invalid-syntax error recovery retaining last valid SVG, Sequence diagram save, live stable-ID doc embed + live update on edit, reload fidelity, 0 errors)
+- **Visual Verification**: Inspected `docs/screenshots/v04-code-diagrams-docs.png` and applied high-contrast `#f8fafc` preview surface + crisp Tiptap heading/list/table typography tokens.
+- **Verdict**: **PASS** — Proceeding to V0.5 (Offline Release).

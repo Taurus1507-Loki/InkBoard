@@ -15,7 +15,7 @@
 
 ## Project Status
 
-- **Current Stage**: **Phase 0**, **V0.1**, and **V0.2** completed; **V0.3 (Engineering Canvas)** implemented and undergoing verification.
+- **Current Stage**: **Phase 0**, **V0.1**, **V0.2**, and **V0.3** completed; **V0.4 (Code Diagrams & Technical Docs)** implemented and undergoing verification.
 
 ---
 

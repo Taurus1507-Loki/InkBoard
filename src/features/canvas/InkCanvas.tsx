@@ -34,6 +34,7 @@ import {
 } from '@/core/geometry';
 import type {
   CanvasElement,
+  CodeDiagramElement,
   ConnectorBinding,
   ConnectorElement,
   FrameElement,
@@ -213,6 +214,70 @@ const TextElementNode = React.memo(function TextElementNode({
           strokeWidth={1.5}
           dash={[5, 4]}
           cornerRadius={4}
+          listening={false}
+        />
+      )}
+    </>
+  );
+});
+
+const CodeDiagramElementNode = React.memo(function CodeDiagramElementNode({
+  el,
+  selected,
+  dragOffset,
+}: {
+  el: CodeDiagramElement;
+  selected: boolean;
+  dragOffset: Point2D | null;
+}) {
+  const svgUrl = useMemo(() => {
+    if (!el.lastValidSvg) return null;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(el.lastValidSvg)}`;
+  }, [el.lastValidSvg]);
+  const svgImg = useHtmlImage(svgUrl);
+
+  const dx = selected && dragOffset ? dragOffset.x : 0;
+  const dy = selected && dragOffset ? dragOffset.y : 0;
+  const x = el.transform.x + dx;
+  const y = el.transform.y + dy;
+
+  return (
+    <>
+      <Rect
+        x={x}
+        y={y}
+        width={el.transform.width}
+        height={el.transform.height}
+        fill={el.style.fillColor || '#16181d'}
+        stroke={selected ? '#60a5fa' : el.style.strokeColor}
+        strokeWidth={selected ? 2 : 1.5}
+        cornerRadius={10}
+        listening={false}
+      />
+      <KonvaText
+        x={x + 12}
+        y={y + 8}
+        text={`Mermaid (${el.theme}) · Double-click to edit`}
+        fontSize={11}
+        fill="#94a3b8"
+        listening={false}
+      />
+      <Rect
+        x={x + 8}
+        y={y + 26}
+        width={Math.max(40, el.transform.width - 16)}
+        height={Math.max(40, el.transform.height - 34)}
+        fill="#f8fafc"
+        cornerRadius={6}
+        listening={false}
+      />
+      {svgImg && (
+        <KonvaImage
+          image={svgImg}
+          x={x + 14}
+          y={y + 30}
+          width={Math.max(32, el.transform.width - 28)}
+          height={Math.max(32, el.transform.height - 42)}
           listening={false}
         />
       )}
@@ -638,6 +703,7 @@ export function InkCanvas() {
   const setCamera = useCanvasStore((s) => s.setCamera);
   const setSelectedIds = useCanvasStore((s) => s.setSelectedIds);
   const setEditingTextId = useCanvasStore((s) => s.setEditingTextId);
+  const openCodeDiagramModal = useCanvasStore((s) => s.openCodeDiagramModal);
   const commitStroke = useCanvasStore((s) => s.commitStroke);
   const addTextAt = useCanvasStore((s) => s.addTextAt);
   const updateTextContent = useCanvasStore((s) => s.updateTextContent);
@@ -1010,6 +1076,10 @@ export function InkCanvas() {
       if (hit) {
         if (e.detail >= 2 && hit.type === 'text' && !hit.locked) {
           setEditingTextId(hit.id);
+          return;
+        }
+        if (e.detail >= 2 && hit.type === 'code-diagram' && !hit.locked) {
+          openCodeDiagramModal(hit.id);
           return;
         }
         const effectiveId = hit.parentId ?? hit.id;
@@ -1409,6 +1479,16 @@ export function InkCanvas() {
                   el={el}
                   elementsById={liveElementsById}
                   selected={isSel}
+                />
+              );
+            }
+            if (el.type === 'code-diagram') {
+              return (
+                <CodeDiagramElementNode
+                  key={el.id}
+                  el={el}
+                  selected={isSel}
+                  dragOffset={dragOffset}
                 />
               );
             }
