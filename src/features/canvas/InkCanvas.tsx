@@ -651,14 +651,15 @@ const ConnectorElementNode = React.memo(function ConnectorElementNode({
 function PaperBackgroundLayer({ page, pdfDataUrl }: { page: Page; pdfDataUrl: string | null }) {
   const pdfImg = useHtmlImage(pdfDataUrl);
   const isDark = page.backgroundColor === '#1b1c1e';
-  const lineColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.12)';
-  const accentMargin = isDark ? 'rgba(245,158,11,0.35)' : 'rgba(239,68,68,0.35)';
+  const lineColor = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
+  const dotColor = isDark ? 'rgba(255,255,255,0.24)' : 'rgba(15,23,42,0.20)';
+  const accentMargin = isDark ? 'rgba(245,158,11,0.38)' : 'rgba(239,68,68,0.35)';
 
   const patternElements = useMemo(() => {
     if (page.pdfAssetId) return null;
     const spacing = 32;
     const nodes: React.ReactNode[] = [];
-    if (page.template === 'ruled') {
+    if (page.template === 'ruled' || page.template === 'dark-ruled') {
       for (let y = 72; y < page.height - 24; y += spacing) {
         nodes.push(
           <Line key={`r-${y}`} points={[0, y, page.width, y]} stroke={lineColor} strokeWidth={1} />,
@@ -667,7 +668,7 @@ function PaperBackgroundLayer({ page, pdfDataUrl }: { page: Page; pdfDataUrl: st
       nodes.push(
         <Line key="margin" points={[88, 0, 88, page.height]} stroke={accentMargin} strokeWidth={1.2} />,
       );
-    } else if (page.template === 'grid') {
+    } else if (page.template === 'grid' || page.template === 'dark-grid') {
       for (let x = spacing; x < page.width; x += spacing) {
         nodes.push(
           <Line key={`gx-${x}`} points={[x, 0, x, page.height]} stroke={lineColor} strokeWidth={1} />,
@@ -678,10 +679,10 @@ function PaperBackgroundLayer({ page, pdfDataUrl }: { page: Page; pdfDataUrl: st
           <Line key={`gy-${y}`} points={[0, y, page.width, y]} stroke={lineColor} strokeWidth={1} />,
         );
       }
-    } else if (page.template === 'dotted') {
+    } else if (page.template === 'dotted' || page.template === 'dark-dotted') {
       for (let x = spacing; x < page.width; x += spacing) {
         for (let y = spacing; y < page.height; y += spacing) {
-          nodes.push(<Circle key={`d-${x}-${y}`} x={x} y={y} radius={1.2} fill={lineColor} />);
+          nodes.push(<Circle key={`d-${x}-${y}`} x={x} y={y} radius={1.35} fill={dotColor} />);
         }
       }
     } else if (page.template === 'cornell') {
@@ -700,7 +701,7 @@ function PaperBackgroundLayer({ page, pdfDataUrl }: { page: Page; pdfDataUrl: st
       }
     }
     return nodes;
-  }, [accentMargin, lineColor, page.height, page.pdfAssetId, page.template, page.width]);
+  }, [accentMargin, dotColor, lineColor, page.height, page.pdfAssetId, page.template, page.width]);
 
   return (
     <>

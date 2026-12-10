@@ -775,10 +775,13 @@ export function Dashboard() {
                   className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2.5 py-2 text-[var(--text-primary)]"
                 >
                   <option value="dark">Dark Charcoal</option>
-                  <option value="blank">Blank Light</option>
-                  <option value="ruled">Ruled</option>
-                  <option value="grid">Grid</option>
-                  <option value="dotted">Dotted</option>
+                  <option value="dark-dotted">Dark Dotted</option>
+                  <option value="dark-ruled">Dark Lined</option>
+                  <option value="dark-grid">Dark Grid</option>
+                  <option value="blank">Blank White</option>
+                  <option value="dotted">White Dotted</option>
+                  <option value="ruled">White Lined</option>
+                  <option value="grid">White Grid</option>
                   <option value="cornell">Cornell Notes</option>
                 </select>
               </label>

@@ -33,7 +33,7 @@ export function resolvePageDimensions(
 }
 
 export function defaultBgForTemplate(template: PaperTemplate): string {
-  return template === 'dark' ? '#1b1c1e' : '#ffffff';
+  return template === 'dark' || template.startsWith('dark-') ? '#1b1c1e' : '#ffffff';
 }
 
 export interface CreateFileOptions {

@@ -100,12 +100,13 @@ function traceRoundedRect(
 function drawPaperTemplate2D(ctx: CanvasRenderingContext2D, page: Page): void {
   if (page.pdfAssetId || page.kind !== 'fixed') return;
   const isDark = page.backgroundColor === '#1b1c1e';
-  const lineColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.12)';
-  const accentMargin = isDark ? 'rgba(245,158,11,0.35)' : 'rgba(239,68,68,0.35)';
+  const lineColor = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
+  const dotColor = isDark ? 'rgba(255,255,255,0.24)' : 'rgba(15,23,42,0.20)';
+  const accentMargin = isDark ? 'rgba(245,158,11,0.38)' : 'rgba(239,68,68,0.35)';
   const spacing = 32;
 
   ctx.save();
-  if (page.template === 'ruled') {
+  if (page.template === 'ruled' || page.template === 'dark-ruled') {
     ctx.strokeStyle = lineColor;
     ctx.lineWidth = 1;
     for (let y = 72; y < page.height - 24; y += spacing) {
@@ -120,7 +121,7 @@ function drawPaperTemplate2D(ctx: CanvasRenderingContext2D, page: Page): void {
     ctx.moveTo(88, 0);
     ctx.lineTo(88, page.height);
     ctx.stroke();
-  } else if (page.template === 'grid') {
+  } else if (page.template === 'grid' || page.template === 'dark-grid') {
     ctx.strokeStyle = lineColor;
     ctx.lineWidth = 1;
     for (let x = spacing; x < page.width; x += spacing) {
@@ -135,12 +136,12 @@ function drawPaperTemplate2D(ctx: CanvasRenderingContext2D, page: Page): void {
       ctx.lineTo(page.width, y);
       ctx.stroke();
     }
-  } else if (page.template === 'dotted') {
-    ctx.fillStyle = lineColor;
+  } else if (page.template === 'dotted' || page.template === 'dark-dotted') {
+    ctx.fillStyle = dotColor;
     for (let x = spacing; x < page.width; x += spacing) {
       for (let y = spacing; y < page.height; y += spacing) {
         ctx.beginPath();
-        ctx.arc(x, y, 1.2, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.35, 0, Math.PI * 2);
         ctx.fill();
       }
     }

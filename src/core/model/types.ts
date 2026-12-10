@@ -3,7 +3,16 @@ export const CURRENT_SCHEMA_VERSION = 1 as const;
 export type ThemeMode = 'dark' | 'light';
 export type DocumentMode = 'notebook' | 'whiteboard' | 'document' | 'hybrid';
 export type ViewMode = 'canvas' | 'document' | 'split';
-export type PaperTemplate = 'blank' | 'ruled' | 'grid' | 'dotted' | 'cornell' | 'dark';
+export type PaperTemplate =
+  | 'blank'
+  | 'ruled'
+  | 'grid'
+  | 'dotted'
+  | 'cornell'
+  | 'dark'
+  | 'dark-dotted'
+  | 'dark-ruled'
+  | 'dark-grid';
 export type PageSizePreset = 'A4' | 'Letter' | 'custom';
 export type PageOrientation = 'portrait' | 'landscape';
 export type InkToolPreset = 'ballpoint' | 'fountain' | 'pencil' | 'marker' | 'highlighter';
