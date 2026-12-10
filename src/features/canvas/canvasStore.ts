@@ -119,6 +119,8 @@ export interface SavedInkPresetSettings {
 type InkPresetSettingsMap = Record<InkToolPreset, SavedInkPresetSettings>;
 type PenPreset = Exclude<InkToolPreset, 'highlighter'>;
 
+const DEFAULT_TEXT_FONT = "'Excalifont', 'Segoe Print', cursive";
+
 const TOOL_PREFS_STORAGE_KEY = 'inkboard:tool-prefs:v1';
 
 function buildDefaultInkPresetSettings(): InkPresetSettingsMap {
@@ -635,8 +637,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   favoriteColors: ['#f8fafc', '#ef4444', '#84cc16', '#facc15', '#ec4899'],
   favoriteIconIds: ['eng-api-gateway', 'eng-postgres-db', 'eng-redis-cache'],
 
-  textFontFamily: 'Inter, system-ui, sans-serif',
-  textFontSize: 18,
+  textFontFamily: DEFAULT_TEXT_FONT,
+  textFontSize: 20,
   textFontWeight: 500,
   textItalic: false,
   textUnderline: false,
@@ -1467,8 +1469,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   updateTextFormatting: (rawPatch) => {
     const patch = rawPatch.clearFormatting
       ? {
-          fontFamily: 'Inter, system-ui, sans-serif',
-          fontSize: 16,
+          fontFamily: DEFAULT_TEXT_FONT,
+          fontSize: 20,
           fontWeight: 500,
           italic: false,
           underline: false,

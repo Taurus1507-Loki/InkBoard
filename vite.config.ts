@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'fonts/Excalifont-Regular.woff2', 'fonts/Virgil-Regular.woff2'],
       manifest: {
         name: 'InkBoard Studio',
         short_name: 'InkBoard',
@@ -27,7 +27,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,mjs}'],
+        globPatterns: ['**/*.{js,css,html,svg,mjs,woff2}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         navigateFallback: '/index.html',
         cleanupOutdatedCaches: true,

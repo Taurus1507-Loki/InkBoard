@@ -107,24 +107,38 @@ const THICKNESS_DOTS = [
   { label: 'Bold', size: 10 },
 ];
 
+const DEFAULT_HAND_FONT = "'Excalifont', 'Segoe Print', cursive";
+
 const TEXT_STYLE_PRESETS = [
-  { id: 'normal', label: 'Normal', fontSize: 16, fontWeight: 500, italic: false, fontFamily: 'Inter, system-ui, sans-serif', backgroundColor: 'transparent' },
-  { id: 'title', label: 'Title', fontSize: 36, fontWeight: 700, italic: false, fontFamily: 'Inter, system-ui, sans-serif', backgroundColor: 'transparent' },
-  { id: 'h1', label: 'Heading 1', fontSize: 28, fontWeight: 700, italic: false, fontFamily: 'Inter, system-ui, sans-serif', backgroundColor: 'transparent' },
-  { id: 'h2', label: 'Heading 2', fontSize: 22, fontWeight: 700, italic: false, fontFamily: 'Inter, system-ui, sans-serif', backgroundColor: 'transparent' },
-  { id: 'h3', label: 'Heading 3', fontSize: 18, fontWeight: 700, italic: false, fontFamily: 'Inter, system-ui, sans-serif', backgroundColor: 'transparent' },
-  { id: 'code', label: 'Code', fontSize: 14, fontWeight: 500, italic: false, fontFamily: '"JetBrains Mono", Consolas, monospace', backgroundColor: 'rgba(59, 130, 246, 0.16)' },
-  { id: 'quote', label: 'Quote', fontSize: 16, fontWeight: 500, italic: true, fontFamily: 'Georgia, Cambria, serif', backgroundColor: 'rgba(250, 204, 21, 0.14)' },
+  { id: 'normal', label: 'Normal', fontSize: 20, fontWeight: 500, italic: false, fontFamily: DEFAULT_HAND_FONT, backgroundColor: 'transparent' },
+  { id: 'title', label: 'Title', fontSize: 38, fontWeight: 700, italic: false, fontFamily: DEFAULT_HAND_FONT, backgroundColor: 'transparent' },
+  { id: 'subtitle', label: 'Subtitle', fontSize: 24, fontWeight: 500, italic: true, fontFamily: DEFAULT_HAND_FONT, backgroundColor: 'transparent' },
+  { id: 'h1', label: 'Heading 1', fontSize: 30, fontWeight: 700, italic: false, fontFamily: DEFAULT_HAND_FONT, backgroundColor: 'transparent' },
+  { id: 'h2', label: 'Heading 2', fontSize: 24, fontWeight: 700, italic: false, fontFamily: DEFAULT_HAND_FONT, backgroundColor: 'transparent' },
+  { id: 'h3', label: 'Heading 3', fontSize: 20, fontWeight: 700, italic: false, fontFamily: DEFAULT_HAND_FONT, backgroundColor: 'transparent' },
+  { id: 'callout', label: 'Callout Note', fontSize: 18, fontWeight: 500, italic: false, fontFamily: DEFAULT_HAND_FONT, backgroundColor: 'rgba(59, 130, 246, 0.22)' },
+  { id: 'highlight', label: 'Highlight Box', fontSize: 18, fontWeight: 700, italic: false, fontFamily: DEFAULT_HAND_FONT, backgroundColor: 'rgba(250, 204, 21, 0.28)' },
+  { id: 'code', label: 'Code Block', fontSize: 15, fontWeight: 500, italic: false, fontFamily: '"JetBrains Mono", Consolas, monospace', backgroundColor: 'rgba(59, 130, 246, 0.16)' },
+  { id: 'quote', label: 'Quote', fontSize: 18, fontWeight: 500, italic: true, fontFamily: 'Georgia, Cambria, serif', backgroundColor: 'rgba(250, 204, 21, 0.14)' },
 ] as const;
 
 const TEXT_FONT_OPTIONS = [
-  { label: 'Sans', value: 'Inter, system-ui, sans-serif' },
+  { label: 'Sketch (Excalifont)', value: DEFAULT_HAND_FONT },
+  { label: 'Virgil (Classic)', value: "'Virgil', 'Segoe Print', cursive" },
+  { label: 'Ink Free', value: "'Ink Free', 'Segoe Print', cursive" },
+  { label: 'Segoe Print', value: "'Segoe Print', cursive" },
+  { label: 'Segoe Script', value: "'Segoe Script', 'Gabriola', cursive" },
+  { label: 'Bradley Hand', value: "'Bradley Hand ITC', 'Bradley Hand', cursive" },
+  { label: 'Gabriola', value: "'Gabriola', 'Lucida Calligraphy', cursive" },
+  { label: 'Sans (Inter)', value: 'Inter, system-ui, sans-serif' },
   { label: 'Calibri', value: '"Segoe UI", Calibri, sans-serif' },
   { label: 'Arial', value: 'Arial, Helvetica, sans-serif' },
-  { label: 'Serif', value: 'Georgia, Cambria, serif' },
-  { label: 'Times', value: '"Times New Roman", Times, serif' },
-  { label: 'Mono', value: '"JetBrains Mono", Consolas, monospace' },
-  { label: 'Hand', value: '"Segoe Print", "Comic Sans MS", cursive' },
+  { label: 'Verdana', value: 'Verdana, Geneva, sans-serif' },
+  { label: 'Trebuchet', value: '"Trebuchet MS", sans-serif' },
+  { label: 'Georgia (Serif)', value: 'Georgia, Cambria, serif' },
+  { label: 'Times New Roman', value: '"Times New Roman", Times, serif' },
+  { label: 'Garamond', value: 'Garamond, "Palatino Linotype", serif' },
+  { label: 'Mono (Code)', value: '"JetBrains Mono", Consolas, monospace' },
 ];
 
 const TEXT_SIZE_OPTIONS = [10, 12, 14, 16, 18, 22, 28, 36, 48, 64];
@@ -1471,7 +1485,7 @@ export function EditorWorkspace() {
                   className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
                 >
                   {TEXT_FONT_OPTIONS.map((opt) => (
-                    <option key={opt.label} value={opt.value}>
+                    <option key={opt.label} value={opt.value} style={{ fontFamily: opt.value }}>
                       {opt.label}
                     </option>
                   ))}

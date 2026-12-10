@@ -56,6 +56,7 @@
 | Package | Role | License |
 |---|---|---|
 | `vite-plugin-pwa` | Versioned Workbox service worker & offline PWA manifest | MIT |
+| `Excalifont` & `Virgil` (`public/fonts/*.woff2`) | Local offline-bundled hand-drawn notebook webfonts | SIL OFL 1.1 |
 
 ### V1.0+ (Cloud & Advanced — Deferred Until Explicit User Approval)
 

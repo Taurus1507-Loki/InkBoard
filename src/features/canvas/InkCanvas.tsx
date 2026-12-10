@@ -803,6 +803,7 @@ export function InkCanvas() {
   const spatialIndexRef = useRef(new SceneSpatialIndex());
 
   const [stageSize, setStageSize] = useState({ width: 1024, height: 700 });
+  const [, setFontsReadyTick] = useState(0);
   const [spacePressed, setSpacePressed] = useState(false);
   const [shiftPressed, setShiftPressed] = useState(false);
   const [eraserCursor, setEraserCursor] = useState<Point2D | null>(null);
@@ -876,6 +877,23 @@ export function InkCanvas() {
     () => resolveAdaptiveColor(inkColor, lightCanvas),
     [inkColor, lightCanvas],
   );
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !('fonts' in document)) return;
+    let cancelled = false;
+    void Promise.allSettled([
+      document.fonts.load('20px "Excalifont"'),
+      document.fonts.load('20px "Virgil"'),
+    ]).then(() => {
+      if (!cancelled) {
+        setFontsReadyTick((t) => t + 1);
+        liveLayerRef.current?.getStage()?.batchDraw();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!activePage?.pdfAssetId || typeof activePage.pdfPageIndex !== 'number') {
