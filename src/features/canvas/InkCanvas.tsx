@@ -14,22 +14,34 @@ import {
 } from 'react-konva';
 import {
   INK_PRESETS,
+  SceneSpatialIndex,
   applyStraightLineConstraint,
   clampDpr,
+  computeConnectorPoints,
+  computeSmartSnap,
+  findNearestPort,
   getElementBBox,
   getStrokeSvgPath,
   hitTestBoxElement,
+  hitTestConnector,
   hitTestStroke,
+  resolveConnectorEndpoints,
   screenToWorld,
+  snapValueToGrid,
   worldToScreen,
   zoomToPoint,
+  type SnapGuide,
 } from '@/core/geometry';
 import type {
   CanvasElement,
+  ConnectorBinding,
+  ConnectorElement,
+  FrameElement,
   ImageElement,
   Page,
   Point2D,
   ShapeElement,
+  ShapeKind,
   StrokeElement,
   StrokePoint,
   TextElement,
@@ -69,7 +81,6 @@ const AssetImageNode = React.memo(function AssetImageNode({
   dragOffset: Point2D | null;
 }) {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
-
   useEffect(() => {
     let active = true;
     let createdUrl: string | null = null;
@@ -130,7 +141,6 @@ const CommittedStrokeNode = React.memo(function CommittedStrokeNode({
     () => getStrokeSvgPath(stroke.points, stroke.strokeOptions),
     [stroke.points, stroke.strokeOptions],
   );
-
   const dx = selected && dragOffset ? dragOffset.x : 0;
   const dy = selected && dragOffset ? dragOffset.y : 0;
 
@@ -210,12 +220,12 @@ const TextElementNode = React.memo(function TextElementNode({
   );
 });
 
-const ShapeElementNode = React.memo(function ShapeElementNode({
+const FrameElementNode = React.memo(function FrameElementNode({
   el,
   selected,
   dragOffset,
 }: {
-  el: ShapeElement;
+  el: FrameElement;
   selected: boolean;
   dragOffset: Point2D | null;
 }) {
@@ -223,46 +233,189 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
   const dy = selected && dragOffset ? dragOffset.y : 0;
   const x = el.transform.x + dx;
   const y = el.transform.y + dy;
+  return (
+    <>
+      <Rect
+        x={x}
+        y={y}
+        width={el.transform.width}
+        height={el.transform.height}
+        fill={el.style.fillColor}
+        stroke={selected ? '#3b82f6' : el.style.strokeColor}
+        strokeWidth={selected ? 2 : el.style.strokeWidth}
+        dash={el.style.dash ?? [6, 4]}
+        cornerRadius={el.style.cornerRadius ?? 12}
+        listening={false}
+      />
+      <KonvaText
+        x={x + 12}
+        y={y + 8}
+        text={el.title}
+        fontSize={12}
+        fontStyle="bold"
+        fill="#94a3b8"
+        listening={false}
+      />
+    </>
+  );
+});
+
+const ShapeElementNode = React.memo(function ShapeElementNode({
+  el,
+  selected,
+  dragOffset,
+  showPorts,
+}: {
+  el: ShapeElement;
+  selected: boolean;
+  dragOffset: Point2D | null;
+  showPorts: boolean;
+}) {
+  const svgUrl = useMemo(() => {
+    if (!el.customSvg) return null;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(el.customSvg)}`;
+  }, [el.customSvg]);
+  const svgImg = useHtmlImage(svgUrl);
+
+  const dx = selected && dragOffset ? dragOffset.x : 0;
+  const dy = selected && dragOffset ? dragOffset.y : 0;
+  const x = el.transform.x + dx;
+  const y = el.transform.y + dy;
   const { width, height } = el.transform;
+
+  const commonProps = {
+    fill: el.style.fillColor,
+    stroke: el.style.strokeColor,
+    strokeWidth: el.style.strokeWidth,
+    dash: el.style.dash,
+    opacity: el.style.opacity,
+    shadowBlur: el.style.shadowBlur ?? 0,
+    shadowColor: el.style.shadowColor ?? 'rgba(0,0,0,0.45)',
+    listening: false,
+  };
+
+  let shapeBody: React.ReactNode;
+  if (el.shapeKind === 'ellipse') {
+    shapeBody = (
+      <Ellipse
+        x={x + width / 2}
+        y={y + height / 2}
+        radiusX={width / 2}
+        radiusY={height / 2}
+        {...commonProps}
+      />
+    );
+  } else if (el.shapeKind === 'diamond') {
+    shapeBody = (
+      <Line
+        points={[
+          x + width / 2,
+          y,
+          x + width,
+          y + height / 2,
+          x + width / 2,
+          y + height,
+          x,
+          y + height / 2,
+        ]}
+        closed
+        {...commonProps}
+      />
+    );
+  } else if (el.shapeKind === 'triangle') {
+    shapeBody = (
+      <Line
+        points={[x + width / 2, y, x + width, y + height, x, y + height]}
+        closed
+        {...commonProps}
+      />
+    );
+  } else if (el.shapeKind === 'cylinder') {
+    const ry = Math.min(12, height * 0.2);
+    shapeBody = (
+      <>
+        <Rect x={x} y={y + ry} width={width} height={Math.max(10, height - ry * 2)} {...commonProps} />
+        <Ellipse x={x + width / 2} y={y + height - ry} radiusX={width / 2} radiusY={ry} {...commonProps} />
+        <Ellipse x={x + width / 2} y={y + ry} radiusX={width / 2} radiusY={ry} {...commonProps} />
+      </>
+    );
+  } else if (el.shapeKind === 'cloud') {
+    const d = `M ${x + width * 0.25} ${y + height * 0.78} C ${x + width * 0.05} ${y + height * 0.78}, ${x + width * 0.05} ${y + height * 0.38}, ${x + width * 0.25} ${y + height * 0.36} C ${x + width * 0.3} ${y + height * 0.1}, ${x + width * 0.65} ${y + height * 0.08}, ${x + width * 0.72} ${y + height * 0.32} C ${x + width * 0.94} ${y + height * 0.32}, ${x + width * 0.96} ${y + height * 0.78}, ${x + width * 0.75} ${y + height * 0.78} Z`;
+    shapeBody = <Path data={d} {...commonProps} />;
+  } else if (el.shapeKind === 'line') {
+    shapeBody = <Line points={[x, y + height / 2, x + width, y + height / 2]} {...commonProps} />;
+  } else if (el.shapeKind === 'arrow') {
+    shapeBody = (
+      <Arrow
+        points={[x, y + height / 2, x + width, y + height / 2]}
+        stroke={el.style.strokeColor}
+        fill={el.style.strokeColor}
+        strokeWidth={Math.max(2, el.style.strokeWidth)}
+        pointerLength={10}
+        pointerWidth={10}
+        opacity={el.style.opacity}
+        listening={false}
+      />
+    );
+  } else if (el.shapeKind === 'swimlane') {
+    shapeBody = (
+      <>
+        <Rect x={x} y={y} width={width} height={height} cornerRadius={8} {...commonProps} />
+        <Line
+          points={[x, y + 32, x + width, y + 32]}
+          stroke={el.style.strokeColor}
+          strokeWidth={1}
+          listening={false}
+        />
+      </>
+    );
+  } else {
+    shapeBody = (
+      <Rect
+        x={x}
+        y={y}
+        width={width}
+        height={height}
+        cornerRadius={el.style.cornerRadius ?? (el.shapeKind === 'rectangle' ? 2 : 10)}
+        {...commonProps}
+      />
+    );
+  }
 
   return (
     <>
-      {el.shapeKind === 'ellipse' ? (
-        <Ellipse
-          x={x + width / 2}
-          y={y + height / 2}
-          radiusX={width / 2}
-          radiusY={height / 2}
-          fill={el.style.fillColor}
-          stroke={el.style.strokeColor}
-          strokeWidth={el.style.strokeWidth}
-          opacity={el.style.opacity}
+      {shapeBody}
+      {svgImg && (
+        <KonvaImage
+          image={svgImg}
+          x={x + width / 2 - 20}
+          y={y + 8}
+          width={40}
+          height={40}
           listening={false}
         />
-      ) : el.shapeKind === 'arrow' ? (
-        <Arrow
-          points={[x, y + height / 2, x + width, y + height / 2]}
-          stroke={el.style.strokeColor}
-          fill={el.style.strokeColor}
-          strokeWidth={Math.max(2, el.style.strokeWidth)}
-          pointerLength={10}
-          pointerWidth={10}
-          opacity={el.style.opacity}
+      )}
+      {el.label && (
+        <KonvaText
+          x={x + 8}
+          y={el.shapeKind === 'swimlane' ? y + 8 : svgImg ? y + 52 : y + height / 2 - 14}
+          width={Math.max(20, width - 16)}
+          text={el.label}
+          fontSize={el.fontSize ?? 13}
+          fontFamily="Inter, system-ui, sans-serif"
+          fontStyle="500"
+          align={el.shapeKind === 'swimlane' ? 'left' : 'center'}
+          fill={el.textColor ?? (el.shapeKind === 'sticky' ? '#1e293b' : '#f8fafc')}
           listening={false}
         />
-      ) : (
-        <Rect
-          x={x}
-          y={y}
-          width={width}
-          height={height}
-          fill={el.style.fillColor}
-          stroke={el.style.strokeColor}
-          strokeWidth={el.style.strokeWidth}
-          cornerRadius={el.style.cornerRadius ?? 4}
-          opacity={el.style.opacity}
-          listening={false}
-        />
+      )}
+      {showPorts && (
+        <>
+          <Circle x={x + width / 2} y={y} radius={4} fill="#38bdf8" listening={false} />
+          <Circle x={x + width} y={y + height / 2} radius={4} fill="#38bdf8" listening={false} />
+          <Circle x={x + width / 2} y={y + height} radius={4} fill="#38bdf8" listening={false} />
+          <Circle x={x} y={y + height / 2} radius={4} fill="#38bdf8" listening={false} />
+        </>
       )}
       {selected && (
         <Rect
@@ -280,13 +433,76 @@ const ShapeElementNode = React.memo(function ShapeElementNode({
   );
 });
 
-function PaperBackgroundLayer({
-  page,
-  pdfDataUrl,
+const ConnectorElementNode = React.memo(function ConnectorElementNode({
+  el,
+  elementsById,
+  selected,
 }: {
-  page: Page;
-  pdfDataUrl: string | null;
+  el: ConnectorElement;
+  elementsById: Map<string, CanvasElement>;
+  selected: boolean;
 }) {
+  const { start, end } = resolveConnectorEndpoints(el, elementsById);
+  const pts = computeConnectorPoints(start, end, el.routing, el.waypoints);
+  const flatPts = pts.flatMap((p) => [p.x, p.y]);
+  const mid = pts[Math.floor(pts.length / 2)] ?? {
+    x: (start.x + end.x) / 2,
+    y: (start.y + end.y) / 2,
+  };
+
+  return (
+    <>
+      {el.endArrow !== 'none' ? (
+        <Arrow
+          points={flatPts}
+          stroke={selected ? '#60a5fa' : el.style.strokeColor}
+          fill={selected ? '#60a5fa' : el.style.strokeColor}
+          strokeWidth={selected ? el.style.strokeWidth + 1 : el.style.strokeWidth}
+          dash={el.style.dash}
+          pointerLength={10}
+          pointerWidth={8}
+          opacity={el.style.opacity}
+          listening={false}
+        />
+      ) : (
+        <Line
+          points={flatPts}
+          stroke={selected ? '#60a5fa' : el.style.strokeColor}
+          strokeWidth={selected ? el.style.strokeWidth + 1 : el.style.strokeWidth}
+          dash={el.style.dash}
+          opacity={el.style.opacity}
+          listening={false}
+        />
+      )}
+      {el.label && (
+        <>
+          <Rect
+            x={mid.x - 36}
+            y={mid.y - 11}
+            width={72}
+            height={20}
+            fill="#1e2025"
+            cornerRadius={4}
+            opacity={0.85}
+            listening={false}
+          />
+          <KonvaText
+            x={mid.x - 36}
+            y={mid.y - 7}
+            width={72}
+            text={el.label}
+            align="center"
+            fontSize={11}
+            fill="#e2e8f0"
+            listening={false}
+          />
+        </>
+      )}
+    </>
+  );
+});
+
+function PaperBackgroundLayer({ page, pdfDataUrl }: { page: Page; pdfDataUrl: string | null }) {
   const pdfImg = useHtmlImage(pdfDataUrl);
   const isDark = page.backgroundColor === '#1b1c1e';
   const lineColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.12)';
@@ -354,32 +570,45 @@ function PaperBackgroundLayer({
         listening={false}
       />
       {pdfImg && (
-        <KonvaImage
-          image={pdfImg}
-          x={0}
-          y={0}
-          width={page.width}
-          height={page.height}
-          listening={false}
-        />
+        <KonvaImage image={pdfImg} x={0} y={0} width={page.width} height={page.height} listening={false} />
       )}
       {patternElements}
     </>
   );
 }
 
+const SHAPE_TOOL_MAP: Partial<Record<string, ShapeKind>> = {
+  rect: 'rounded-rect',
+  ellipse: 'ellipse',
+  diamond: 'diamond',
+  triangle: 'triangle',
+  cylinder: 'cylinder',
+  cloud: 'cloud',
+  sticky: 'sticky',
+  swimlane: 'swimlane',
+  line: 'line',
+  arrow: 'arrow',
+};
+
 export function InkCanvas() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const liveStrokePathRef = useRef<Konva.Path | null>(null);
   const liveLayerRef = useRef<Konva.Layer | null>(null);
+  const spatialIndexRef = useRef(new SceneSpatialIndex());
 
   const [stageSize, setStageSize] = useState({ width: 1024, height: 700 });
   const [spacePressed, setSpacePressed] = useState(false);
   const [shiftPressed, setShiftPressed] = useState(false);
   const [eraserCursor, setEraserCursor] = useState<Point2D | null>(null);
   const [dragOffset, setDragOffset] = useState<Point2D | null>(null);
+  const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
+  const [marqueeDraft, setMarqueeDraft] = useState<{ start: Point2D; end: Point2D } | null>(null);
   const [lassoPreview, setLassoPreview] = useState<Point2D[]>([]);
   const [shapeDraft, setShapeDraft] = useState<{ start: Point2D; end: Point2D } | null>(null);
+  const [connectorDraft, setConnectorDraft] = useState<{
+    startBinding: ConnectorBinding;
+    endPoint: Point2D;
+  } | null>(null);
   const [laserTrail, setLaserTrail] = useState<Point2D[]>([]);
   const [spotlightPos, setSpotlightPos] = useState<Point2D | null>(null);
   const [pdfDataUrl, setPdfDataUrl] = useState<string | null>(null);
@@ -400,8 +629,10 @@ export function InkCanvas() {
   const eraserRadius = useCanvasStore((s) => s.eraserRadius);
   const fingerDrawingEnabled = useCanvasStore((s) => s.fingerDrawingEnabled);
   const showGrid = useCanvasStore((s) => s.showGrid);
+  const snapToGrid = useCanvasStore((s) => s.snapToGrid);
   const spotlightEnabled = useCanvasStore((s) => s.spotlightEnabled);
   const editingTextId = useCanvasStore((s) => s.editingTextId);
+  const elkPreview = useCanvasStore((s) => s.elkPreview);
   const camera = useCanvasStore((s) => s.camera);
 
   const setCamera = useCanvasStore((s) => s.setCamera);
@@ -411,7 +642,10 @@ export function InkCanvas() {
   const addTextAt = useCanvasStore((s) => s.addTextAt);
   const updateTextContent = useCanvasStore((s) => s.updateTextContent);
   const addBasicShape = useCanvasStore((s) => s.addBasicShape);
+  const addConnector = useCanvasStore((s) => s.addConnector);
+  const addFrame = useCanvasStore((s) => s.addFrame);
   const selectByLasso = useCanvasStore((s) => s.selectByLasso);
+  const selectByMarquee = useCanvasStore((s) => s.selectByMarquee);
   const applyErasePath = useCanvasStore((s) => s.applyErasePath);
   const moveSelected = useCanvasStore((s) => s.moveSelected);
 
@@ -420,24 +654,20 @@ export function InkCanvas() {
     [pages, activePageId],
   );
 
-  // Hydrate PDF.js background for PDF-backed pages
   useEffect(() => {
     if (!activePage?.pdfAssetId || typeof activePage.pdfPageIndex !== 'number') {
       setPdfDataUrl(null);
       return;
     }
     let cancelled = false;
-    void renderPdfPageToDataUrl(activePage.pdfAssetId, activePage.pdfPageIndex, 1.5).then(
-      (url) => {
-        if (!cancelled) setPdfDataUrl(url);
-      },
-    );
+    void renderPdfPageToDataUrl(activePage.pdfAssetId, activePage.pdfPageIndex, 1.5).then((url) => {
+      if (!cancelled) setPdfDataUrl(url);
+    });
     return () => {
       cancelled = true;
     };
   }, [activePage?.pdfAssetId, activePage?.pdfPageIndex]);
 
-  // Fade laser trail automatically (never persisted!)
   useEffect(() => {
     if (laserTrail.length === 0) return;
     const t = setTimeout(() => {
@@ -462,23 +692,66 @@ export function InkCanvas() {
   const lastPenTimeRef = useRef<number>(0);
   const rafIdRef = useRef<number | null>(null);
 
-  const visibleElements = useMemo(
-    () =>
-      elements
-        .filter((el) => el.pageId === activePageId && el.visible)
-        .sort((a, b) => a.zIndex - b.zIndex),
-    [elements, activePageId],
-  );
+  const pageElements = useMemo(() => {
+    const list = elements
+      .filter((el) => el.pageId === activePageId && el.visible)
+      .sort((a, b) => a.zIndex - b.zIndex);
+    spatialIndexRef.current.rebuild(list);
+    return list;
+  }, [elements, activePageId]);
+
+  const selectedSet = useMemo(() => {
+    const out = new Set(selectedIds);
+    for (const el of pageElements) {
+      if (el.type === 'group' && out.has(el.id)) {
+        el.childIds.forEach((cid) => out.add(cid));
+      }
+      if (el.parentId && out.has(el.parentId)) {
+        out.add(el.id);
+      }
+    }
+    return out;
+  }, [pageElements, selectedIds]);
+
+  // Live map incorporating active dragOffset so attached connectors track moving nodes at 60 FPS!
+  const liveElementsById = useMemo(() => {
+    const map = new Map<string, CanvasElement>();
+    for (const el of pageElements) {
+      if (dragOffset && selectedSet.has(el.id) && !el.locked) {
+        map.set(el.id, {
+          ...el,
+          transform: {
+            ...el.transform,
+            x: el.transform.x + dragOffset.x,
+            y: el.transform.y + dragOffset.y,
+          },
+        });
+      } else {
+        map.set(el.id, el);
+      }
+    }
+    return map;
+  }, [dragOffset, pageElements, selectedSet]);
+
+  // Viewport frustum culling via RBush spatial index (always keep connectors & frames visible)
+  const visibleElements = useMemo(() => {
+    if (pageElements.length < 120) return pageElements;
+    const tl = screenToWorld({ x: -120, y: -120 }, camera);
+    const br = screenToWorld({ x: stageSize.width + 120, y: stageSize.height + 120 }, camera);
+    const visibleIds = spatialIndexRef.current.queryBox([tl.x, tl.y, br.x, br.y]);
+    return pageElements.filter(
+      (el) => el.type === 'connector' || el.type === 'frame' || visibleIds.has(el.id),
+    );
+  }, [camera, pageElements, stageSize.height, stageSize.width]);
 
   const editingTextEl = useMemo(
     () =>
-      (visibleElements.find((el) => el.id === editingTextId && el.type === 'text') as
+      (pageElements.find((el) => el.id === editingTextId && el.type === 'text') as
         | TextElement
         | undefined) ?? null,
-    [visibleElements, editingTextId],
+    [pageElements, editingTextId],
   );
 
-  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const dpr = useMemo(
     () => clampDpr(typeof window !== 'undefined' ? window.devicePixelRatio : 1),
     [],
@@ -499,11 +772,20 @@ export function InkCanvas() {
     return () => ro.disconnect();
   }, []);
 
+  // Spacebar pan, Shift straight-line, and Arrow keyboard nudging
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.code === 'Space') setSpacePressed(true);
       if (e.key === 'Shift') setShiftPressed(true);
+      if (selectedIds.length > 0 && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        if (e.key === 'ArrowUp') moveSelected(0, -step);
+        if (e.key === 'ArrowDown') moveSelected(0, step);
+        if (e.key === 'ArrowLeft') moveSelected(-step, 0);
+        if (e.key === 'ArrowRight') moveSelected(step, 0);
+      }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') setSpacePressed(false);
@@ -515,7 +797,7 @@ export function InkCanvas() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, []);
+  }, [moveSelected, selectedIds.length]);
 
   const clearTransientPreview = useCallback(() => {
     if (rafIdRef.current !== null) {
@@ -555,16 +837,7 @@ export function InkCanvas() {
       node.opacity(inkOpacity);
       liveLayerRef.current?.batchDraw();
     });
-  }, [
-    inkColor,
-    inkOpacity,
-    inkPreset,
-    inkSize,
-    inkSmoothing,
-    shiftPressed,
-    simulatePressure,
-    straightLineLock,
-  ]);
+  }, [inkColor, inkOpacity, inkPreset, inkSize, inkSmoothing, shiftPressed, simulatePressure, straightLineLock]);
 
   const getLocalScreenPoint = (clientX: number, clientY: number): Point2D => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -573,11 +846,32 @@ export function InkCanvas() {
   };
 
   const hitTestTopElement = (worldPt: Point2D): CanvasElement | null => {
-    for (let i = visibleElements.length - 1; i >= 0; i--) {
-      const el = visibleElements[i]!;
+    // Check non-frame elements top-down first so shapes inside frames select cleanly
+    for (let i = pageElements.length - 1; i >= 0; i--) {
+      const el = pageElements[i]!;
+      if (el.type === 'frame' || el.type === 'group') continue;
       if (el.type === 'stroke') {
         if (hitTestStroke(el, worldPt, 10 / camera.zoom)) return el;
+      } else if (el.type === 'connector') {
+        if (hitTestConnector(el, liveElementsById, worldPt, 10 / camera.zoom)) return el;
       } else if (hitTestBoxElement(el, worldPt, 6 / camera.zoom)) {
+        return el;
+      }
+    }
+    // Check frames last (header or border)
+    for (let i = pageElements.length - 1; i >= 0; i--) {
+      const el = pageElements[i]!;
+      if (el.type === 'frame' && hitTestBoxElement(el, worldPt, 4 / camera.zoom)) {
+        return el;
+      }
+    }
+    return null;
+  };
+
+  const findTargetShapeForPort = (worldPt: Point2D): ShapeElement | null => {
+    for (let i = pageElements.length - 1; i >= 0; i--) {
+      const el = pageElements[i]!;
+      if (el.type === 'shape' && hitTestBoxElement(el, worldPt, 18 / camera.zoom)) {
         return el;
       }
     }
@@ -599,9 +893,7 @@ export function InkCanvas() {
       // Synthetic pointer events
     }
 
-    if (e.pointerType === 'pen') {
-      lastPenTimeRef.current = Date.now();
-    }
+    if (e.pointerType === 'pen') lastPenTimeRef.current = Date.now();
 
     const touchPointers = Array.from(activePointersRef.current.values()).filter(
       (p) => p.type === 'touch',
@@ -613,7 +905,6 @@ export function InkCanvas() {
       lassoRef.current = [];
       setLassoPreview([]);
       clearTransientPreview();
-
       const p1 = touchPointers[0]!;
       const p2 = touchPointers[1]!;
       pinchStartRef.current = {
@@ -658,7 +949,29 @@ export function InkCanvas() {
       return;
     }
 
-    if (activeTool === 'rect' || activeTool === 'ellipse' || activeTool === 'arrow') {
+    if (activeTool === 'connector') {
+      activeDrawPointerIdRef.current = e.pointerId;
+      const srcShape = findTargetShapeForPort(worldPt);
+      if (srcShape) {
+        const nearest = findNearestPort(srcShape, worldPt);
+        setConnectorDraft({
+          startBinding: {
+            elementId: srcShape.id,
+            portId: nearest.portId,
+            fallbackPoint: nearest.point,
+          },
+          endPoint: worldPt,
+        });
+      } else {
+        setConnectorDraft({
+          startBinding: { elementId: null, portId: null, fallbackPoint: worldPt },
+          endPoint: worldPt,
+        });
+      }
+      return;
+    }
+
+    if (activeTool === 'frame' || SHAPE_TOOL_MAP[activeTool]) {
       activeDrawPointerIdRef.current = e.pointerId;
       setShapeDraft({ start: worldPt, end: worldPt });
       return;
@@ -699,30 +1012,31 @@ export function InkCanvas() {
           setEditingTextId(hit.id);
           return;
         }
+        const effectiveId = hit.parentId ?? hit.id;
         if (e.shiftKey) {
-          const next = selectedSet.has(hit.id)
-            ? selectedIds.filter((id) => id !== hit.id)
-            : [...selectedIds, hit.id];
+          const next = selectedIds.includes(effectiveId)
+            ? selectedIds.filter((id) => id !== effectiveId)
+            : [...selectedIds, effectiveId];
           setSelectedIds(next);
         } else if (!selectedSet.has(hit.id)) {
-          setSelectedIds([hit.id]);
+          setSelectedIds([effectiveId]);
         }
-        if (!hit.locked) {
+        if (!hit.locked && hit.type !== 'connector') {
           dragSelectStartRef.current = worldPt;
           setDragOffset({ x: 0, y: 0 });
         }
       } else {
         setSelectedIds([]);
         setEditingTextId(null);
+        activeDrawPointerIdRef.current = e.pointerId;
+        setMarqueeDraft({ start: worldPt, end: worldPt });
       }
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
-    if (spotlightEnabled) {
-      setSpotlightPos(screenPt);
-    }
+    if (spotlightEnabled) setSpotlightPos(screenPt);
 
     if (activePointersRef.current.has(e.pointerId)) {
       activePointersRef.current.set(e.pointerId, {
@@ -772,12 +1086,18 @@ export function InkCanvas() {
       return;
     }
 
-    if (
-      (activeTool === 'rect' || activeTool === 'ellipse' || activeTool === 'arrow') &&
-      activeDrawPointerIdRef.current === e.pointerId &&
-      shapeDraft
-    ) {
+    if (activeTool === 'connector' && activeDrawPointerIdRef.current === e.pointerId && connectorDraft) {
+      setConnectorDraft({ ...connectorDraft, endPoint: worldPt });
+      return;
+    }
+
+    if ((activeTool === 'frame' || SHAPE_TOOL_MAP[activeTool]) && activeDrawPointerIdRef.current === e.pointerId && shapeDraft) {
       setShapeDraft({ ...shapeDraft, end: worldPt });
+      return;
+    }
+
+    if (activeTool === 'select' && activeDrawPointerIdRef.current === e.pointerId && marqueeDraft) {
+      setMarqueeDraft({ ...marqueeDraft, end: worldPt });
       return;
     }
 
@@ -789,9 +1109,7 @@ export function InkCanvas() {
 
     if (activeTool === 'eraser') {
       setEraserCursor(worldPt);
-      if (activeDrawPointerIdRef.current === e.pointerId) {
-        erasePathRef.current.push(worldPt);
-      }
+      if (activeDrawPointerIdRef.current === e.pointerId) erasePathRef.current.push(worldPt);
       return;
     }
 
@@ -805,7 +1123,6 @@ export function InkCanvas() {
           ? nativeEvent.getCoalescedEvents()
           : [nativeEvent];
       const samples = coalesced.length > 0 ? coalesced : [nativeEvent];
-
       for (const sample of samples) {
         const sp = getLocalScreenPoint(sample.clientX, sample.clientY);
         const wp = screenToWorld(sp, camera);
@@ -820,30 +1137,49 @@ export function InkCanvas() {
     }
 
     if (activeTool === 'select' && dragSelectStartRef.current) {
-      setDragOffset({
-        x: worldPt.x - dragSelectStartRef.current.x,
-        y: worldPt.y - dragSelectStartRef.current.y,
-      });
+      let dx = worldPt.x - dragSelectStartRef.current.x;
+      let dy = worldPt.y - dragSelectStartRef.current.y;
+
+      const primary = pageElements.find((el) => selectedSet.has(el.id));
+      if (primary && snapToGrid) {
+        const b = getElementBBox(primary);
+        const targetBox: [number, number, number, number] = [
+          b[0] + dx,
+          b[1] + dy,
+          b[2] + dx,
+          b[3] + dy,
+        ];
+        const others = pageElements.filter((el) => !selectedSet.has(el.id) && el.type === 'shape');
+        const smart = computeSmartSnap(targetBox, others, 7);
+        if (smart.guides.length > 0) {
+          dx += smart.dx;
+          dy += smart.dy;
+          setSnapGuides(smart.guides);
+        } else {
+          dx = snapValueToGrid(dx, 8);
+          dy = snapValueToGrid(dy, 8);
+          setSnapGuides([]);
+        }
+      }
+      setDragOffset({ x: dx, y: dy });
     }
   };
 
   const finishPointerInteraction = (pointerId: number, cancelled: boolean) => {
     activePointersRef.current.delete(pointerId);
-
     if (activePointersRef.current.size < 2) pinchStartRef.current = null;
     if (panStartRef.current && activePointersRef.current.size === 0) panStartRef.current = null;
 
     if (activeDrawPointerIdRef.current === pointerId) {
       activeDrawPointerIdRef.current = null;
+
       if (activeTool === 'pen' || activeTool === 'highlighter') {
         const rawPoints = drawPointsRef.current;
         drawPointsRef.current = [];
         clearTransientPreview();
         if (!cancelled && rawPoints.length > 0) {
           const finalPoints =
-            straightLineLock || shiftPressed
-              ? applyStraightLineConstraint(rawPoints)
-              : rawPoints;
+            straightLineLock || shiftPressed ? applyStraightLineConstraint(rawPoints) : rawPoints;
           commitStroke(finalPoints, drawUsedRealPressureRef.current);
         }
       } else if (activeTool === 'eraser') {
@@ -855,23 +1191,58 @@ export function InkCanvas() {
         lassoRef.current = [];
         setLassoPreview([]);
         if (!cancelled && poly.length >= 3) selectByLasso(poly);
-      } else if (
-        (activeTool === 'rect' || activeTool === 'ellipse' || activeTool === 'arrow') &&
-        shapeDraft
-      ) {
-        const draft = shapeDraft;
+      } else if (activeTool === 'select' && marqueeDraft) {
+        const m = marqueeDraft;
+        setMarqueeDraft(null);
+        if (!cancelled) {
+          const box: [number, number, number, number] = [
+            Math.min(m.start.x, m.end.x),
+            Math.min(m.start.y, m.end.y),
+            Math.max(m.start.x, m.end.x),
+            Math.max(m.start.y, m.end.y),
+          ];
+          if (box[2] - box[0] > 4 || box[3] - box[1] > 4) {
+            selectByMarquee(box);
+          }
+        }
+      } else if (activeTool === 'connector' && connectorDraft) {
+        const draft = connectorDraft;
+        setConnectorDraft(null);
+        if (!cancelled) {
+          const targetShape = findTargetShapeForPort(draft.endPoint);
+          const endBinding: ConnectorBinding = targetShape
+            ? (() => {
+                const nearest = findNearestPort(targetShape, draft.endPoint);
+                return {
+                  elementId: targetShape.id,
+                  portId: nearest.portId,
+                  fallbackPoint: nearest.point,
+                };
+              })()
+            : { elementId: null, portId: null, fallbackPoint: draft.endPoint };
+          addConnector(draft.startBinding, endBinding, 'elbow');
+        }
+      } else if (activeTool === 'frame' && shapeDraft) {
+        const d = shapeDraft;
         setShapeDraft(null);
         if (!cancelled) {
-          const x = Math.min(draft.start.x, draft.end.x);
-          const y = Math.min(draft.start.y, draft.end.y);
-          const w = Math.max(80, Math.abs(draft.end.x - draft.start.x));
-          const h = Math.max(48, Math.abs(draft.end.y - draft.start.y));
+          addFrame(
+            Math.min(d.start.x, d.end.x),
+            Math.min(d.start.y, d.end.y),
+            Math.max(280, Math.abs(d.end.x - d.start.x)),
+            Math.max(200, Math.abs(d.end.y - d.start.y)),
+          );
+        }
+      } else if (SHAPE_TOOL_MAP[activeTool] && shapeDraft) {
+        const d = shapeDraft;
+        setShapeDraft(null);
+        if (!cancelled) {
           addBasicShape(
-            activeTool === 'rect' ? 'rounded-rect' : activeTool,
-            x,
-            y,
-            w,
-            h,
+            SHAPE_TOOL_MAP[activeTool]!,
+            Math.min(d.start.x, d.end.x),
+            Math.min(d.start.y, d.end.y),
+            Math.max(120, Math.abs(d.end.x - d.start.x)),
+            Math.max(64, Math.abs(d.end.y - d.start.y)),
           );
         }
       }
@@ -881,6 +1252,7 @@ export function InkCanvas() {
       const offset = dragOffset;
       dragSelectStartRef.current = null;
       setDragOffset(null);
+      setSnapGuides([]);
       if (!cancelled && offset && (Math.abs(offset.x) > 0.5 || Math.abs(offset.y) > 0.5)) {
         moveSelected(offset.x, offset.y);
       }
@@ -903,7 +1275,6 @@ export function InkCanvas() {
     const endX = Math.ceil(bottomRight.x / spacing) * spacing;
     const startY = Math.floor(topLeft.y / spacing) * spacing;
     const endY = Math.ceil(bottomRight.y / spacing) * spacing;
-
     const lines: number[][] = [];
     let count = 0;
     for (let x = startX; x <= endX && count < 140; x += spacing, count++) {
@@ -925,7 +1296,6 @@ export function InkCanvas() {
         : '#ffffff';
 
   const gridColor = theme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.08)';
-
   const cursorClass =
     spacePressed || activeTool === 'hand'
       ? 'cursor-grab active:cursor-grabbing'
@@ -940,9 +1310,6 @@ export function InkCanvas() {
   const textEditorScreenPos = editingTextEl
     ? worldToScreen({ x: editingTextEl.transform.x, y: editingTextEl.transform.y }, camera)
     : null;
-
-  // Suppress unused import warning check
-  void getElementBBox;
 
   return (
     <div
@@ -972,7 +1339,7 @@ export function InkCanvas() {
         scaleY={camera.zoom}
         pixelRatio={dpr}
       >
-        {/* Layer 0: Paper Sheet / PDF Background / Infinite Grid */}
+        {/* Layer 0: Paper Sheet / PDF / Infinite Grid */}
         <Layer listening={false}>
           {activePage?.kind === 'fixed' && (
             <PaperBackgroundLayer page={activePage} pdfDataUrl={pdfDataUrl} />
@@ -989,10 +1356,15 @@ export function InkCanvas() {
           ))}
         </Layer>
 
-        {/* Layer 1: Committed Vector Ink, Text, Images & Shapes */}
+        {/* Layer 1: Committed Frames, Shapes, Connectors, Strokes, Text, Images */}
         <Layer listening={false}>
           {visibleElements.map((el) => {
             const isSel = selectedSet.has(el.id);
+            if (el.type === 'frame') {
+              return (
+                <FrameElementNode key={el.id} el={el} selected={isSel} dragOffset={dragOffset} />
+              );
+            }
             if (el.type === 'stroke') {
               return (
                 <CommittedStrokeNode
@@ -1016,12 +1388,7 @@ export function InkCanvas() {
             }
             if (el.type === 'image') {
               return (
-                <AssetImageNode
-                  key={el.id}
-                  el={el}
-                  selected={isSel}
-                  dragOffset={dragOffset}
-                />
+                <AssetImageNode key={el.id} el={el} selected={isSel} dragOffset={dragOffset} />
               );
             }
             if (el.type === 'shape') {
@@ -1031,6 +1398,17 @@ export function InkCanvas() {
                   el={el}
                   selected={isSel}
                   dragOffset={dragOffset}
+                  showPorts={activeTool === 'connector'}
+                />
+              );
+            }
+            if (el.type === 'connector') {
+              return (
+                <ConnectorElementNode
+                  key={el.id}
+                  el={el}
+                  elementsById={liveElementsById}
+                  selected={isSel}
                 />
               );
             }
@@ -1038,7 +1416,7 @@ export function InkCanvas() {
           })}
         </Layer>
 
-        {/* Layer 2: Transient Live Ink, Lasso, Shape Draft, Laser Trail & Eraser Cursor */}
+        {/* Layer 2: Transient Live Ink, Marquee, Snap Guides, Connector Draft, ELK Preview */}
         <Layer ref={liveLayerRef} listening={false}>
           <Path
             ref={liveStrokePathRef}
@@ -1059,6 +1437,18 @@ export function InkCanvas() {
               listening={false}
             />
           )}
+          {marqueeDraft && (
+            <Rect
+              x={Math.min(marqueeDraft.start.x, marqueeDraft.end.x)}
+              y={Math.min(marqueeDraft.start.y, marqueeDraft.end.y)}
+              width={Math.abs(marqueeDraft.end.x - marqueeDraft.start.x)}
+              height={Math.abs(marqueeDraft.end.y - marqueeDraft.start.y)}
+              stroke="#3b82f6"
+              strokeWidth={1.5 / camera.zoom}
+              fill="rgba(59, 130, 246, 0.12)"
+              listening={false}
+            />
+          )}
           {shapeDraft && (
             <Rect
               x={Math.min(shapeDraft.start.x, shapeDraft.end.x)}
@@ -1072,6 +1462,64 @@ export function InkCanvas() {
               listening={false}
             />
           )}
+          {connectorDraft && (
+            <Arrow
+              points={[
+                connectorDraft.startBinding.fallbackPoint.x,
+                connectorDraft.startBinding.fallbackPoint.y,
+                connectorDraft.endPoint.x,
+                connectorDraft.endPoint.y,
+              ]}
+              stroke="#38bdf8"
+              fill="#38bdf8"
+              strokeWidth={2 / camera.zoom}
+              dash={[5 / camera.zoom, 4 / camera.zoom]}
+              pointerLength={10}
+              pointerWidth={8}
+              listening={false}
+            />
+          )}
+          {snapGuides.map((g, i) =>
+            g.orientation === 'vertical' ? (
+              <Line
+                key={`sg-${i}`}
+                points={[g.position, -10000, g.position, 10000]}
+                stroke="#38bdf8"
+                strokeWidth={1 / camera.zoom}
+                dash={[4 / camera.zoom, 4 / camera.zoom]}
+                listening={false}
+              />
+            ) : (
+              <Line
+                key={`sg-${i}`}
+                points={[-10000, g.position, 10000, g.position]}
+                stroke="#38bdf8"
+                strokeWidth={1 / camera.zoom}
+                dash={[4 / camera.zoom, 4 / camera.zoom]}
+                listening={false}
+              />
+            ),
+          )}
+          {elkPreview &&
+            Object.entries(elkPreview.positions).map(([id, pos]) => {
+              const orig = liveElementsById.get(id);
+              if (!orig) return null;
+              return (
+                <Rect
+                  key={`elk-${id}`}
+                  x={pos.x}
+                  y={pos.y}
+                  width={orig.transform.width}
+                  height={orig.transform.height}
+                  stroke="#10b981"
+                  strokeWidth={2 / camera.zoom}
+                  dash={[6 / camera.zoom, 4 / camera.zoom]}
+                  fill="rgba(16, 185, 129, 0.14)"
+                  cornerRadius={8}
+                  listening={false}
+                />
+              );
+            })}
           {laserTrail.length >= 2 && (
             <Line
               points={laserTrail.flatMap((p) => [p.x, p.y])}
@@ -1112,9 +1560,7 @@ export function InkCanvas() {
             setEditingTextId(null);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              setEditingTextId(null);
-            }
+            if (e.key === 'Escape') setEditingTextId(null);
           }}
           style={{
             position: 'absolute',

@@ -3,7 +3,13 @@ import {
   CURRENT_SCHEMA_VERSION,
   createId,
   type CanvasElement,
+  type ConnectorBinding,
+  type ConnectorElement,
+  type ConnectorRouting,
+  type ElementStyle,
   type FileRecord,
+  type FrameElement,
+  type GroupElement,
   type ImageElement,
   type InkToolPreset,
   type Page,
@@ -19,12 +25,20 @@ import {
 } from '@/core/model';
 import {
   DEFAULT_INK_SWATCHES,
+  DEFAULT_SHAPE_PORTS,
   INK_PRESETS,
+  computeAlignedDeltas,
+  computeDistributedDeltas,
   computePointsBBox,
+  getElementBBox,
   isElementInsideLasso,
+  sanitizeSvgMarkup,
+  snapValueToGrid,
   splitStrokeByEraser,
   transformStrokePoints,
   translateStrokePoints,
+  type AlignMode,
+  type DistributeAxis,
   type ViewportTransform,
 } from '@/core/geometry';
 import {
@@ -50,6 +64,9 @@ import {
 } from '@/storage/local/workspaceRepository';
 import { storeAssetBlob } from '@/storage/local/assetRepository';
 import { importPdfToNotebook } from '@/features/notebooks/pdfService';
+import { computeDeterministicElkLayout, type ElkDirection } from '@/workers/elkLayout';
+import { MANUAL_DIAGRAM_TEMPLATES } from './diagramTemplates';
+import type { EngineeringIconDef } from './engineeringIcons';
 
 export type ActiveCanvasTool =
   | 'select'
@@ -61,7 +78,16 @@ export type ActiveCanvasTool =
   | 'text'
   | 'rect'
   | 'ellipse'
+  | 'diamond'
+  | 'triangle'
+  | 'cylinder'
+  | 'cloud'
+  | 'sticky'
+  | 'swimlane'
+  | 'line'
   | 'arrow'
+  | 'connector'
+  | 'frame'
   | 'laser';
 
 export type EraserMode = 'partial' | 'whole';
@@ -90,18 +116,25 @@ interface CanvasEditorState {
   straightLineLock: boolean;
   recentColors: string[];
   favoriteColors: string[];
+  favoriteIconIds: string[];
 
   // Eraser & input
   eraserMode: EraserMode;
   eraserRadius: number;
   fingerDrawingEnabled: boolean;
   showGrid: boolean;
+  snapToGrid: boolean;
+  showMinimap: boolean;
 
   // UI & Teaching mode
   leftSidebarOpen: boolean;
+  rightInspectorOpen: boolean;
   presentationMode: boolean;
   spotlightEnabled: boolean;
   editingTextId: string | null;
+
+  // ELK Auto-layout preview
+  elkPreview: { direction: ElkDirection; positions: Record<string, Point2D> } | null;
 
   // Viewport
   camera: ViewportTransform;
@@ -122,6 +155,7 @@ interface CanvasEditorState {
   setInkPreset: (preset: InkToolPreset) => void;
   setInkColor: (color: string) => void;
   toggleFavoriteColor: (color: string) => void;
+  toggleFavoriteIcon: (iconId: string) => void;
   setInkSize: (size: number) => void;
   setInkOpacity: (opacity: number) => void;
   setInkSmoothing: (smoothing: number) => void;
@@ -131,7 +165,10 @@ interface CanvasEditorState {
   setEraserRadius: (radius: number) => void;
   setFingerDrawingEnabled: (enabled: boolean) => void;
   setShowGrid: (show: boolean) => void;
+  setSnapToGrid: (snap: boolean) => void;
+  setShowMinimap: (show: boolean) => void;
   setLeftSidebarOpen: (open: boolean) => void;
+  setRightInspectorOpen: (open: boolean) => void;
   setPresentationMode: (enabled: boolean) => void;
   setSpotlightEnabled: (enabled: boolean) => void;
   setEditingTextId: (id: string | null) => void;
@@ -146,7 +183,20 @@ interface CanvasEditorState {
   reorderPages: (fromIndex: number, toIndex: number) => Promise<void>;
   updatePageProps: (
     pageId: string,
-    patch: Partial<Pick<Page, 'title' | 'bookmarked' | 'template' | 'backgroundColor' | 'sizePreset' | 'orientation' | 'kind' | 'width' | 'height'>>,
+    patch: Partial<
+      Pick<
+        Page,
+        | 'title'
+        | 'bookmarked'
+        | 'template'
+        | 'backgroundColor'
+        | 'sizePreset'
+        | 'orientation'
+        | 'kind'
+        | 'width'
+        | 'height'
+      >
+    >,
   ) => Promise<void>;
   importPdfFile: (pdfBlob: Blob) => Promise<number>;
 
@@ -155,8 +205,46 @@ interface CanvasEditorState {
   addTextAt: (x: number, y: number, initialText?: string) => string | null;
   updateTextContent: (elementId: string, content: string) => void;
   addImageFile: (file: File, worldPos?: Point2D) => Promise<void>;
-  addBasicShape: (kind: ShapeKind, x: number, y: number, width: number, height: number) => void;
+  addBasicShape: (
+    kind: ShapeKind,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    extra?: {
+      label?: string;
+      iconId?: string;
+      customSvg?: string;
+      strokeColor?: string;
+      fillColor?: string;
+    },
+  ) => string | null;
+  addConnector: (
+    startBinding: ConnectorBinding,
+    endBinding: ConnectorBinding,
+    routing?: ConnectorRouting,
+  ) => string | null;
+  addFrame: (x: number, y: number, width: number, height: number, title?: string) => string | null;
+  insertManualTemplate: (templateId: string) => void;
+  insertEngineeringIcon: (icon: EngineeringIconDef) => void;
+  insertCustomSanitizedSvg: (name: string, rawSvg: string) => boolean;
+  updateSelectedProperties: (patch: {
+    label?: string;
+    title?: string;
+    routing?: ConnectorRouting;
+    style?: Partial<ElementStyle>;
+  }) => void;
+  groupSelected: () => void;
+  ungroupSelected: () => void;
+  reorderSelectedZ: (dir: 'front' | 'back') => void;
+  alignSelected: (mode: AlignMode) => void;
+  distributeSelected: (axis: DistributeAxis) => void;
+  previewElkLayout: (direction: ElkDirection) => Promise<void>;
+  applyElkLayoutPreview: () => void;
+  cancelElkLayoutPreview: () => void;
+  jumpToElement: (elementId: string) => void;
   selectByLasso: (polygon: Point2D[]) => void;
+  selectByMarquee: (box: [number, number, number, number]) => void;
   applyErasePath: (worldPath: Point2D[]) => void;
   moveSelected: (dx: number, dy: number) => void;
   transformSelected: (
@@ -230,6 +318,19 @@ function executeSceneCommand(
   schedulePersist(get, set);
 }
 
+function expandSelectionWithGroups(selectedIds: string[], elements: CanvasElement[]): Set<string> {
+  const out = new Set(selectedIds);
+  for (const el of elements) {
+    if (el.type === 'group' && out.has(el.id)) {
+      el.childIds.forEach((cid) => out.add(cid));
+    }
+    if (el.parentId && out.has(el.parentId)) {
+      out.add(el.id);
+    }
+  }
+  return out;
+}
+
 function cloneElementsWithOffset(
   originals: CanvasElement[],
   targetPageId: string,
@@ -248,6 +349,7 @@ function cloneElementsWithOffset(
         ...el,
         id: newId,
         pageId: targetPageId,
+        parentId: null,
         locked: false,
         zIndex: maxZ,
         points: nextPoints,
@@ -267,6 +369,7 @@ function cloneElementsWithOffset(
       ...el,
       id: newId,
       pageId: targetPageId,
+      parentId: null,
       locked: false,
       zIndex: maxZ,
       transform: { ...el.transform, x: el.transform.x + offset, y: el.transform.y + offset },
@@ -295,16 +398,21 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   straightLineLock: false,
   recentColors: DEFAULT_INK_SWATCHES.map((s) => s.color),
   favoriteColors: ['#c6f043', '#f59e0b', '#fef08a'],
+  favoriteIconIds: ['eng-api-gateway', 'eng-postgres-db', 'eng-redis-cache'],
 
   eraserMode: 'partial',
   eraserRadius: 14,
   fingerDrawingEnabled: true,
   showGrid: false,
+  snapToGrid: true,
+  showMinimap: false,
 
   leftSidebarOpen: false,
+  rightInspectorOpen: false,
   presentationMode: false,
   spotlightEnabled: false,
   editingTextId: null,
+  elkPreview: null,
 
   camera: { x: 0, y: 0, zoom: 1 },
 
@@ -316,19 +424,19 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   toastMessage: null,
 
   loadFile: async (fileId: string) => {
-    set({ loading: true, selectedIds: [], editingTextId: null });
+    set({ loading: true, selectedIds: [], editingTextId: null, elkPreview: null });
     history.clear();
     const scene = await ensureFileScene(fileId);
     const activePageId =
       scene.pages.find((p) => p.id === scene.file.activePageId)?.id ?? scene.pages[0]?.id ?? null;
     const activePage = scene.pages.find((p) => p.id === activePageId);
     const defaultCamera: ViewportTransform =
-      activePage?.kind === 'fixed'
-        ? { x: 48, y: 36, zoom: 0.9 }
-        : { x: 0, y: 0, zoom: 1 };
+      activePage?.kind === 'fixed' ? { x: 48, y: 36, zoom: 0.9 } : { x: 0, y: 0, zoom: 1 };
     const camera: ViewportTransform = scene.camera
       ? { x: scene.camera.x, y: scene.camera.y, zoom: scene.camera.zoom }
       : defaultCamera;
+
+    const isWhiteboard = scene.file.mode === 'whiteboard';
 
     set({
       loading: false,
@@ -337,7 +445,11 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       activePageId,
       elements: scene.elements,
       camera,
+      activeTool: isWhiteboard ? 'select' : 'pen',
       leftSidebarOpen: scene.pages.length > 1 || scene.file.mode === 'notebook',
+      rightInspectorOpen: isWhiteboard,
+      showMinimap: isWhiteboard,
+      showGrid: isWhiteboard,
       canUndo: false,
       canRedo: false,
       saveStatus: 'saved',
@@ -349,9 +461,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   },
 
   flushSave: async () => {
-    if (autosave) {
-      await autosave.flush();
-    }
+    if (autosave) await autosave.flush();
   },
 
   setFileTitle: (title: string) => {
@@ -362,6 +472,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   },
 
   setActiveTool: (tool) => {
+    // Auto-hide right inspector when actively switching to handwriting ink tools
+    const isHandwriting = tool === 'pen' || tool === 'highlighter' || tool === 'eraser';
     if (tool === 'highlighter') {
       const cfg = INK_PRESETS.highlighter;
       set({
@@ -372,6 +484,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
         inkSmoothing: cfg.smoothing,
         selectedIds: [],
         editingTextId: null,
+        rightInspectorOpen: false,
       });
       return;
     }
@@ -385,6 +498,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
         inkSmoothing: cfg.smoothing,
         selectedIds: [],
         editingTextId: null,
+        rightInspectorOpen: false,
       });
       return;
     }
@@ -392,6 +506,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       activeTool: tool,
       selectedIds: tool === 'select' || tool === 'lasso' ? get().selectedIds : [],
       editingTextId: null,
+      rightInspectorOpen: isHandwriting ? false : get().rightInspectorOpen,
     });
   },
 
@@ -405,15 +520,13 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       inkSmoothing: cfg.smoothing,
       simulatePressure: cfg.simulatePressure,
       selectedIds: [],
+      rightInspectorOpen: false,
     });
   },
 
   setInkColor: (color) => {
     const prevRecent = get().recentColors.filter((c) => c.toLowerCase() !== color.toLowerCase());
-    set({
-      inkColor: color,
-      recentColors: [color, ...prevRecent].slice(0, 8),
-    });
+    set({ inkColor: color, recentColors: [color, ...prevRecent].slice(0, 8) });
   },
 
   toggleFavoriteColor: (color) => {
@@ -427,6 +540,15 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     });
   },
 
+  toggleFavoriteIcon: (iconId) => {
+    const existing = get().favoriteIconIds;
+    set({
+      favoriteIconIds: existing.includes(iconId)
+        ? existing.filter((id) => id !== iconId)
+        : [iconId, ...existing],
+    });
+  },
+
   setInkSize: (inkSize) => set({ inkSize: Math.max(1, Math.min(64, inkSize)) }),
   setInkOpacity: (inkOpacity) => set({ inkOpacity: Math.max(0.1, Math.min(1, inkOpacity)) }),
   setInkSmoothing: (inkSmoothing) => set({ inkSmoothing: Math.max(0, Math.min(1, inkSmoothing)) }),
@@ -436,11 +558,15 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   setEraserRadius: (eraserRadius) => set({ eraserRadius: Math.max(4, Math.min(60, eraserRadius)) }),
   setFingerDrawingEnabled: (fingerDrawingEnabled) => set({ fingerDrawingEnabled }),
   setShowGrid: (showGrid) => set({ showGrid }),
+  setSnapToGrid: (snapToGrid) => set({ snapToGrid }),
+  setShowMinimap: (showMinimap) => set({ showMinimap }),
   setLeftSidebarOpen: (leftSidebarOpen) => set({ leftSidebarOpen }),
+  setRightInspectorOpen: (rightInspectorOpen) => set({ rightInspectorOpen }),
   setPresentationMode: (presentationMode) =>
     set({
       presentationMode,
       leftSidebarOpen: presentationMode ? false : get().leftSidebarOpen,
+      rightInspectorOpen: presentationMode ? false : get().rightInspectorOpen,
       spotlightEnabled: presentationMode ? get().spotlightEnabled : false,
     }),
   setSpotlightEnabled: (spotlightEnabled) => set({ spotlightEnabled }),
@@ -456,10 +582,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   // --- Page Operations ---
   setActivePage: (pageId) => {
     const { file } = get();
-    set({ activePageId: pageId, selectedIds: [], editingTextId: null });
-    if (file) {
-      void updateFileMetadata(file.id, { activePageId: pageId });
-    }
+    set({ activePageId: pageId, selectedIds: [], editingTextId: null, elkPreview: null });
+    if (file) void updateFileMetadata(file.id, { activePageId: pageId });
   },
 
   addPage: async (afterPageId) => {
@@ -486,7 +610,6 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       createdAt: now,
       updatedAt: now,
     };
-
     const insertAt = refIndex >= 0 ? refIndex + 1 : pages.length;
     const nextPages = [...pages.slice(0, insertAt), newPage, ...pages.slice(insertAt)].map(
       (p, idx) => ({ ...p, order: idx }),
@@ -534,15 +657,12 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       .filter((p) => p.id !== pageId)
       .map((p, idx) => ({ ...p, order: idx }));
     const nextElements = elements.filter((el) => el.pageId !== pageId);
-    const nextActiveId =
-      activePageId === pageId ? (nextPages[0]?.id ?? null) : activePageId;
+    const nextActiveId = activePageId === pageId ? (nextPages[0]?.id ?? null) : activePageId;
 
     set({ pages: nextPages, elements: nextElements, activePageId: nextActiveId, selectedIds: [] });
     await persistPagesOrder(file.id, nextPages);
     await persistFileElements(file.id, nextElements, file.title);
-    if (nextActiveId) {
-      await updateFileMetadata(file.id, { activePageId: nextActiveId });
-    }
+    if (nextActiveId) await updateFileMetadata(file.id, { activePageId: nextActiveId });
   },
 
   reorderPages: async (fromIndex, toIndex) => {
@@ -612,9 +732,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       toastMessage: `Imported ${result.pages.length} PDF page${result.pages.length === 1 ? '' : 's'} with editable annotation layer`,
     });
     await persistPagesOrder(file.id, nextPages);
-    if (firstNewPageId) {
-      await updateFileMetadata(file.id, { activePageId: firstNewPageId });
-    }
+    if (firstNewPageId) await updateFileMetadata(file.id, { activePageId: firstNewPageId });
     return result.pages.length;
   },
 
@@ -677,8 +795,11 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       updatedAt: now,
     };
 
-    const cmd = createAddElementsCommand(createId(), activePageId, [stroke], `Draw ${cfg.label}`);
-    executeSceneCommand(cmd, get, set);
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, [stroke], `Draw ${cfg.label}`),
+      get,
+      set,
+    );
   },
 
   addTextAt: (x, y, initialText = 'Type note...') => {
@@ -708,8 +829,11 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       createdAt: now,
       updatedAt: now,
     };
-    const cmd = createAddElementsCommand(createId(), activePageId, [textEl], 'Add text');
-    executeSceneCommand(cmd, get, set);
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, [textEl], 'Add text'),
+      get,
+      set,
+    );
     set({ selectedIds: [id], editingTextId: id, activeTool: 'select' });
     return id;
   },
@@ -729,14 +853,11 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       transform: { ...target.transform, height: estimatedHeight },
       updatedAt: Date.now(),
     };
-    const cmd = createReplaceElementsCommand(
-      createId(),
-      activePageId,
-      [target],
-      [updated],
-      'Edit text',
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, [target], [updated], 'Edit text'),
+      get,
+      set,
     );
-    executeSceneCommand(cmd, get, set);
   },
 
   addImageFile: async (imageFile, worldPos) => {
@@ -747,7 +868,6 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       imageFile,
       imageFile.type || 'image/png',
     );
-
     const dims = await new Promise<{ width: number; height: number }>((resolve) => {
       const url = URL.createObjectURL(imageFile);
       const img = new Image();
@@ -794,16 +914,22 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       updatedAt: now,
     };
 
-    const cmd = createAddElementsCommand(createId(), activePageId, [imgEl], 'Insert image');
-    executeSceneCommand(cmd, get, set);
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, [imgEl], 'Insert image'),
+      get,
+      set,
+    );
     set({ selectedIds: [imgEl.id], activeTool: 'select' });
   },
 
-  addBasicShape: (kind, x, y, width, height) => {
-    const { file, activePageId, elements, inkColor } = get();
-    if (!file || !activePageId) return;
+  addBasicShape: (kind, x, y, width, height, extra) => {
+    const { file, activePageId, elements, inkColor, snapToGrid } = get();
+    if (!file || !activePageId) return null;
+    const sx = snapToGrid ? snapValueToGrid(x, 16) : x;
+    const sy = snapToGrid ? snapValueToGrid(y, 16) : y;
     const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
     const now = Date.now();
+    const isSticky = kind === 'sticky';
     const shape: ShapeElement = {
       id: createId(),
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -812,38 +938,445 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       parentId: null,
       type: 'shape',
       shapeKind: kind,
-      label: '',
-      ports: [
-        { id: 'top', side: 'top', offset: 0.5 },
-        { id: 'right', side: 'right', offset: 0.5 },
-        { id: 'bottom', side: 'bottom', offset: 0.5 },
-        { id: 'left', side: 'left', offset: 0.5 },
-      ],
+      label: extra?.label ?? (isSticky ? 'Sticky Note' : kind === 'swimlane' ? 'Swimlane' : ''),
+      iconId: extra?.iconId,
+      customSvg: extra?.customSvg,
+      fontSize: 13,
+      textColor: isSticky ? '#1e293b' : '#f8fafc',
+      ports: DEFAULT_SHAPE_PORTS,
       zIndex: maxZ + 1,
       locked: false,
       visible: true,
       transform: {
-        x,
-        y,
-        width: Math.max(24, width),
-        height: Math.max(24, height),
+        x: sx,
+        y: sy,
+        width: Math.max(40, width),
+        height: Math.max(32, height),
         rotation: 0,
         scaleX: 1,
         scaleY: 1,
       },
       style: {
-        strokeColor: inkColor,
-        fillColor: 'rgba(37, 99, 235, 0.12)',
-        strokeWidth: 2.5,
+        strokeColor: extra?.strokeColor ?? (isSticky ? '#eab308' : inkColor),
+        fillColor:
+          extra?.fillColor ??
+          (isSticky ? '#fef08a' : kind === 'swimlane' ? 'rgba(100,116,139,0.08)' : 'rgba(37, 99, 235, 0.16)'),
+        strokeWidth: 2,
         opacity: 1,
-        cornerRadius: kind === 'rounded-rect' ? 10 : 4,
+        cornerRadius: kind === 'rounded-rect' || kind === 'sticky' ? 10 : 4,
       },
       createdAt: now,
       updatedAt: now,
     };
-    const cmd = createAddElementsCommand(createId(), activePageId, [shape], `Add ${kind}`);
-    executeSceneCommand(cmd, get, set);
-    set({ selectedIds: [shape.id] });
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, [shape], `Add ${kind}`),
+      get,
+      set,
+    );
+    set({ selectedIds: [shape.id], activeTool: 'select' });
+    return shape.id;
+  },
+
+  addConnector: (startBinding, endBinding, routing = 'elbow') => {
+    const { file, activePageId, elements } = get();
+    if (!file || !activePageId) return null;
+    const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
+    const now = Date.now();
+    const conn: ConnectorElement = {
+      id: createId(),
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileId: file.id,
+      pageId: activePageId,
+      parentId: null,
+      type: 'connector',
+      routing,
+      startBinding,
+      endBinding,
+      waypoints: [],
+      startArrow: 'none',
+      endArrow: 'arrow',
+      label: '',
+      zIndex: maxZ + 1,
+      locked: false,
+      visible: true,
+      transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0, scaleX: 1, scaleY: 1 },
+      style: { strokeColor: '#94a3b8', fillColor: 'transparent', strokeWidth: 2, opacity: 1 },
+      createdAt: now,
+      updatedAt: now,
+    };
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, [conn], 'Add connector'),
+      get,
+      set,
+    );
+    set({ selectedIds: [conn.id], activeTool: 'select' });
+    return conn.id;
+  },
+
+  addFrame: (x, y, width, height, title) => {
+    const { file, activePageId, elements } = get();
+    if (!file || !activePageId) return null;
+    const existingFrames = elements.filter((e) => e.pageId === activePageId && e.type === 'frame');
+    const minZ = elements.reduce((acc, el) => Math.min(acc, el.zIndex), 1);
+    const now = Date.now();
+    const frame: FrameElement = {
+      id: createId(),
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileId: file.id,
+      pageId: activePageId,
+      parentId: null,
+      type: 'frame',
+      title: title ?? `Frame ${existingFrames.length + 1}`,
+      presentationOrder: existingFrames.length + 1,
+      clipContent: false,
+      zIndex: minZ - 1,
+      locked: false,
+      visible: true,
+      transform: {
+        x,
+        y,
+        width: Math.max(200, width),
+        height: Math.max(140, height),
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+      },
+      style: {
+        strokeColor: '#475569',
+        fillColor: 'rgba(15, 23, 42, 0.2)',
+        strokeWidth: 1.5,
+        opacity: 1,
+        dash: [6, 4],
+        cornerRadius: 12,
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, [frame], 'Add frame'),
+      get,
+      set,
+    );
+    set({ selectedIds: [frame.id], activeTool: 'select' });
+    return frame.id;
+  },
+
+  insertManualTemplate: (templateId) => {
+    const { file, activePageId, elements } = get();
+    if (!file || !activePageId) return;
+    const tpl = MANUAL_DIAGRAM_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return;
+    const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
+    const built = tpl.build(file.id, activePageId, maxZ);
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, built, `Insert ${tpl.name}`),
+      get,
+      set,
+    );
+    set({
+      selectedIds: built.filter((e) => e.type === 'shape').map((e) => e.id),
+      activeTool: 'select',
+      rightInspectorOpen: true,
+      toastMessage: `Inserted editable "${tpl.name}" template`,
+    });
+  },
+
+  insertEngineeringIcon: (icon) => {
+    const { camera } = get();
+    const cx = (-camera.x + 360) / camera.zoom;
+    const cy = (-camera.y + 240) / camera.zoom;
+    get().addBasicShape(icon.defaultShapeKind, cx, cy, 156, 68, {
+      label: `${icon.badge}\n${icon.label}`,
+      iconId: icon.id,
+      strokeColor: icon.accentColor,
+      fillColor: `${icon.accentColor}24`,
+    });
+    set({ rightInspectorOpen: true });
+  },
+
+  insertCustomSanitizedSvg: (name, rawSvg) => {
+    const sanitized = sanitizeSvgMarkup(rawSvg);
+    if (!sanitized || !sanitized.includes('<svg')) {
+      set({ toastMessage: 'Rejected invalid or unsafe SVG file.' });
+      return false;
+    }
+    const { camera } = get();
+    const cx = (-camera.x + 380) / camera.zoom;
+    const cy = (-camera.y + 260) / camera.zoom;
+    get().addBasicShape('icon', cx, cy, 128, 88, {
+      label: name.replace(/\.svg$/i, ''),
+      customSvg: sanitized,
+      strokeColor: '#38bdf8',
+      fillColor: 'rgba(56, 189, 248, 0.12)',
+    });
+    set({ toastMessage: 'Imported sanitized custom SVG icon' });
+    return true;
+  },
+
+  updateSelectedProperties: (patch) => {
+    const { activePageId, elements, selectedIds } = get();
+    if (!activePageId || selectedIds.length === 0) return;
+    const sel = new Set(selectedIds);
+    const before = elements.filter((el) => sel.has(el.id) && !el.locked);
+    if (before.length === 0) return;
+    const now = Date.now();
+    const after: CanvasElement[] = before.map((el) => {
+      const nextStyle = patch.style ? { ...el.style, ...patch.style } : el.style;
+      if (el.type === 'shape') {
+        return {
+          ...el,
+          label: patch.label !== undefined ? patch.label : el.label,
+          style: nextStyle,
+          updatedAt: now,
+        };
+      }
+      if (el.type === 'connector') {
+        return {
+          ...el,
+          label: patch.label !== undefined ? patch.label : el.label,
+          routing: patch.routing ?? el.routing,
+          style: nextStyle,
+          updatedAt: now,
+        };
+      }
+      if (el.type === 'frame') {
+        return {
+          ...el,
+          title: patch.title !== undefined ? patch.title : el.title,
+          style: nextStyle,
+          updatedAt: now,
+        };
+      }
+      return { ...el, style: nextStyle, updatedAt: now };
+    });
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, before, after, 'Update style'),
+      get,
+      set,
+    );
+  },
+
+  groupSelected: () => {
+    const { file, activePageId, elements, selectedIds } = get();
+    if (!file || !activePageId || selectedIds.length < 2) return;
+    const selSet = new Set(selectedIds);
+    const members = elements.filter((e) => selSet.has(e.id) && !e.locked && e.type !== 'connector');
+    if (members.length < 2) return;
+
+    const boxes = members.map(getElementBBox);
+    const minX = Math.min(...boxes.map((b) => b[0]));
+    const minY = Math.min(...boxes.map((b) => b[1]));
+    const maxX = Math.max(...boxes.map((b) => b[2]));
+    const maxY = Math.max(...boxes.map((b) => b[3]));
+    const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
+    const now = Date.now();
+    const groupId = createId();
+
+    const groupEl: GroupElement = {
+      id: groupId,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileId: file.id,
+      pageId: activePageId,
+      parentId: null,
+      type: 'group',
+      childIds: members.map((m) => m.id),
+      zIndex: maxZ + 1,
+      locked: false,
+      visible: true,
+      transform: {
+        x: minX,
+        y: minY,
+        width: Math.max(10, maxX - minX),
+        height: Math.max(10, maxY - minY),
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+      },
+      style: { strokeColor: '#60a5fa', fillColor: 'transparent', strokeWidth: 1, opacity: 1 },
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const updatedMembers = members.map((m) => ({ ...m, parentId: groupId, updatedAt: now }));
+    executeSceneCommand(
+      createReplaceElementsCommand(
+        createId(),
+        activePageId,
+        members,
+        [...updatedMembers, groupEl],
+        'Group elements',
+      ),
+      get,
+      set,
+    );
+    set({ selectedIds: [groupId], toastMessage: `Grouped ${members.length} elements` });
+  },
+
+  ungroupSelected: () => {
+    const { activePageId, elements, selectedIds } = get();
+    if (!activePageId || selectedIds.length === 0) return;
+    const selSet = new Set(selectedIds);
+    const groups = elements.filter(
+      (e): e is GroupElement => selSet.has(e.id) && e.type === 'group',
+    );
+    if (groups.length === 0) return;
+
+    const groupIds = new Set(groups.map((g) => g.id));
+    const children = elements.filter((e) => e.parentId && groupIds.has(e.parentId));
+    const now = Date.now();
+    const released = children.map((c) => ({ ...c, parentId: null, updatedAt: now }));
+
+    executeSceneCommand(
+      createReplaceElementsCommand(
+        createId(),
+        activePageId,
+        [...groups, ...children],
+        released,
+        'Ungroup elements',
+      ),
+      get,
+      set,
+    );
+    set({ selectedIds: released.map((r) => r.id), toastMessage: 'Ungrouped selection' });
+  },
+
+  reorderSelectedZ: (dir) => {
+    const { activePageId, elements, selectedIds } = get();
+    if (!activePageId || selectedIds.length === 0) return;
+    const sel = new Set(selectedIds);
+    const before = elements.filter((e) => sel.has(e.id));
+    if (before.length === 0) return;
+    const extreme =
+      dir === 'front'
+        ? elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0) + 1
+        : elements.reduce((acc, el) => Math.min(acc, el.zIndex), 0) - 1;
+    const after = before.map((el, i) => ({
+      ...el,
+      zIndex: dir === 'front' ? extreme + i : extreme - i,
+      updatedAt: Date.now(),
+    }));
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, before, after, `Bring to ${dir}`),
+      get,
+      set,
+    );
+  },
+
+  alignSelected: (mode) => {
+    const { activePageId, elements, selectedIds } = get();
+    if (!activePageId || selectedIds.length < 2) return;
+    const sel = new Set(selectedIds);
+    const targets = elements.filter((e) => sel.has(e.id));
+    const deltas = computeAlignedDeltas(targets, mode);
+    if (deltas.size === 0) return;
+    const before = targets.filter((t) => deltas.has(t.id));
+    const now = Date.now();
+    const after = before.map((el) => {
+      const d = deltas.get(el.id)!;
+      if (el.type === 'stroke') {
+        const pts = translateStrokePoints(el.points, d.dx, d.dy);
+        const bbox = computePointsBBox(pts, el.strokeOptions.size / 2);
+        return { ...el, points: pts, bbox, transform: { ...el.transform, x: bbox[0], y: bbox[1] }, updatedAt: now };
+      }
+      return { ...el, transform: { ...el.transform, x: el.transform.x + d.dx, y: el.transform.y + d.dy }, updatedAt: now };
+    });
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, before, after, `Align ${mode}`),
+      get,
+      set,
+    );
+  },
+
+  distributeSelected: (axis) => {
+    const { activePageId, elements, selectedIds } = get();
+    if (!activePageId || selectedIds.length < 3) return;
+    const sel = new Set(selectedIds);
+    const targets = elements.filter((e) => sel.has(e.id));
+    const deltas = computeDistributedDeltas(targets, axis);
+    if (deltas.size === 0) return;
+    const before = targets.filter((t) => deltas.has(t.id));
+    const now = Date.now();
+    const after = before.map((el) => {
+      const d = deltas.get(el.id)!;
+      return { ...el, transform: { ...el.transform, x: el.transform.x + d.dx, y: el.transform.y + d.dy }, updatedAt: now };
+    });
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, before, after, `Distribute ${axis}`),
+      get,
+      set,
+    );
+  },
+
+  previewElkLayout: async (direction) => {
+    const { activePageId, elements } = get();
+    if (!activePageId) return;
+    const pageEls = elements.filter((e) => e.pageId === activePageId);
+    const res = await computeDeterministicElkLayout(pageEls, direction);
+    if (!res || res.positions.size === 0) {
+      set({ toastMessage: 'No unlocked diagram shapes to auto-layout.' });
+      return;
+    }
+    const positions: Record<string, Point2D> = {};
+    res.positions.forEach((pt, id) => {
+      positions[id] = pt;
+    });
+    set({
+      elkPreview: { direction, positions },
+      toastMessage: `Previewing ELK ${direction} layout — click Apply or Cancel`,
+    });
+  },
+
+  applyElkLayoutPreview: () => {
+    const { activePageId, elements, elkPreview } = get();
+    if (!activePageId || !elkPreview) return;
+    const before = elements.filter((e) => e.pageId === activePageId && elkPreview.positions[e.id]);
+    if (before.length === 0) {
+      set({ elkPreview: null });
+      return;
+    }
+    const now = Date.now();
+    const after = before.map((el) => {
+      const pos = elkPreview.positions[el.id]!;
+      return {
+        ...el,
+        transform: { ...el.transform, x: pos.x, y: pos.y },
+        updatedAt: now,
+      };
+    });
+    executeSceneCommand(
+      createReplaceElementsCommand(
+        createId(),
+        activePageId,
+        before,
+        after,
+        `ELK Auto-Layout (${elkPreview.direction})`,
+      ),
+      get,
+      set,
+    );
+    set({ elkPreview: null, toastMessage: 'Applied deterministic ELK layout (Ctrl+Z to undo)' });
+  },
+
+  cancelElkLayoutPreview: () => set({ elkPreview: null }),
+
+  jumpToElement: (elementId) => {
+    const { elements, camera } = get();
+    const el = elements.find((e) => e.id === elementId);
+    if (!el) return;
+    const box = getElementBBox(el);
+    const cx = (box[0] + box[2]) / 2;
+    const cy = (box[1] + box[3]) / 2;
+    const sw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+    const sh = typeof window !== 'undefined' ? window.innerHeight - 96 : 700;
+    set({
+      selectedIds: [el.id],
+      activeTool: 'select',
+      camera: {
+        ...camera,
+        x: sw / 2 - cx * camera.zoom,
+        y: sh / 2 - cy * camera.zoom,
+      },
+    });
   },
 
   selectByLasso: (polygon) => {
@@ -855,39 +1388,45 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     set({ selectedIds: hitIds, activeTool: hitIds.length > 0 ? 'select' : 'lasso' });
   },
 
+  selectByMarquee: (box) => {
+    const { activePageId, elements } = get();
+    if (!activePageId) return;
+    const hitIds = elements
+      .filter((el) => {
+        if (el.pageId !== activePageId || !el.visible || el.type === 'connector') return false;
+        const b = getElementBBox(el);
+        return b[0] <= box[2] && b[2] >= box[0] && b[1] <= box[3] && b[3] >= box[1];
+      })
+      .map((el) => el.id);
+    set({ selectedIds: hitIds });
+  },
+
   applyErasePath: (worldPath) => {
     const { activePageId, elements, eraserMode, eraserRadius } = get();
     if (!activePageId || worldPath.length === 0) return;
-
     const before: CanvasElement[] = [];
     const after: CanvasElement[] = [];
-
     for (const el of elements) {
       if (el.pageId !== activePageId || el.locked || el.type !== 'stroke') continue;
       const result = splitStrokeByEraser(el, worldPath, eraserRadius);
       if (result.modified) {
         before.push(el);
-        if (eraserMode === 'partial') {
-          after.push(...result.replacements);
-        }
+        if (eraserMode === 'partial') after.push(...result.replacements);
       }
     }
-
     if (before.length === 0) return;
-
     const cmd =
       after.length === 0
         ? createRemoveElementsCommand(createId(), activePageId, before, 'Erase stroke')
         : createReplaceElementsCommand(createId(), activePageId, before, after, 'Partial erase');
-
     executeSceneCommand(cmd, get, set);
   },
 
   moveSelected: (dx, dy) => {
     const { activePageId, elements, selectedIds } = get();
     if (!activePageId || selectedIds.length === 0 || (dx === 0 && dy === 0)) return;
-    const selectedSet = new Set(selectedIds);
-    const before = elements.filter((el) => selectedSet.has(el.id) && !el.locked);
+    const expanded = expandSelectionWithGroups(selectedIds, elements);
+    const before = elements.filter((el) => expanded.has(el.id) && !el.locked);
     if (before.length === 0) return;
 
     const now = Date.now();
@@ -916,25 +1455,25 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       };
     });
 
-    const cmd = createReplaceElementsCommand(createId(), activePageId, before, after, 'Move selection');
-    executeSceneCommand(cmd, get, set);
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, before, after, 'Move selection'),
+      get,
+      set,
+    );
   },
 
   transformSelected: (scaleX, scaleY, rotationDeg, dx = 0, dy = 0) => {
     const { activePageId, elements, selectedIds } = get();
     if (!activePageId || selectedIds.length === 0) return;
-    const selectedSet = new Set(selectedIds);
-    const before = elements.filter((el) => selectedSet.has(el.id) && !el.locked);
+    const expanded = expandSelectionWithGroups(selectedIds, elements);
+    const before = elements.filter((el) => expanded.has(el.id) && !el.locked);
     if (before.length === 0) return;
 
     const rad = (rotationDeg * Math.PI) / 180;
     const now = Date.now();
     const after: CanvasElement[] = before.map((el) => {
       if (el.type === 'stroke') {
-        const pivot = {
-          x: (el.bbox[0] + el.bbox[2]) / 2,
-          y: (el.bbox[1] + el.bbox[3]) / 2,
-        };
+        const pivot = { x: (el.bbox[0] + el.bbox[2]) / 2, y: (el.bbox[1] + el.bbox[3]) / 2 };
         const nextPoints = transformStrokePoints(el.points, pivot, scaleX, scaleY, rad, dx, dy);
         const nextSize = Math.max(
           1,
@@ -964,46 +1503,38 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
           ...el.transform,
           x: el.transform.x + dx,
           y: el.transform.y + dy,
-          width: Math.max(16, el.transform.width * scaleX),
-          height: Math.max(16, el.transform.height * scaleY),
+          width: Math.max(24, el.transform.width * scaleX),
+          height: Math.max(24, el.transform.height * scaleY),
           rotation: el.transform.rotation + rotationDeg,
         },
         updatedAt: now,
       };
     });
 
-    const cmd = createReplaceElementsCommand(
-      createId(),
-      activePageId,
-      before,
-      after,
-      'Transform selection',
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, before, after, 'Transform selection'),
+      get,
+      set,
     );
-    executeSceneCommand(cmd, get, set);
   },
 
   recolorSelected: (color) => {
     const { activePageId, elements, selectedIds } = get();
     if (!activePageId || selectedIds.length === 0) return;
-    const selectedSet = new Set(selectedIds);
-    const before = elements.filter((el) => selectedSet.has(el.id) && !el.locked);
+    const sel = new Set(selectedIds);
+    const before = elements.filter((el) => sel.has(el.id) && !el.locked);
     if (before.length === 0) return;
-
     const now = Date.now();
     const after = before.map((el) => ({
       ...el,
       style: { ...el.style, strokeColor: color },
       updatedAt: now,
     }));
-
-    const cmd = createReplaceElementsCommand(
-      createId(),
-      activePageId,
-      before,
-      after,
-      'Recolor selection',
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, before, after, 'Recolor selection'),
+      get,
+      set,
     );
-    executeSceneCommand(cmd, get, set);
   },
 
   copySelected: () => {
@@ -1011,7 +1542,10 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     if (selectedIds.length === 0) return;
     const setIds = new Set(selectedIds);
     const copied = elements.filter((e) => setIds.has(e.id));
-    set({ clipboard: copied, toastMessage: `Copied ${copied.length} item${copied.length === 1 ? '' : 's'}` });
+    set({
+      clipboard: copied,
+      toastMessage: `Copied ${copied.length} item${copied.length === 1 ? '' : 's'}`,
+    });
   },
 
   pasteClipboard: () => {
@@ -1019,8 +1553,11 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     if (!activePageId || clipboard.length === 0) return;
     const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
     const clones = cloneElementsWithOffset(clipboard, activePageId, maxZ, 28);
-    const cmd = createAddElementsCommand(createId(), activePageId, clones, 'Paste selection');
-    executeSceneCommand(cmd, get, set);
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, clones, 'Paste selection'),
+      get,
+      set,
+    );
     set({ selectedIds: clones.map((c) => c.id), activeTool: 'select' });
   },
 
@@ -1030,11 +1567,13 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     const selectedSet = new Set(selectedIds);
     const originals = elements.filter((el) => selectedSet.has(el.id));
     if (originals.length === 0) return;
-
     const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
     const clones = cloneElementsWithOffset(originals, activePageId, maxZ, 24);
-    const cmd = createAddElementsCommand(createId(), activePageId, clones, 'Duplicate selection');
-    executeSceneCommand(cmd, get, set);
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, clones, 'Duplicate selection'),
+      get,
+      set,
+    );
     set({ selectedIds: clones.map((c) => c.id) });
   },
 
@@ -1044,29 +1583,33 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     const selectedSet = new Set(selectedIds);
     const before = elements.filter((el) => selectedSet.has(el.id));
     if (before.length === 0) return;
-
     const shouldLock = before.some((el) => !el.locked);
     const now = Date.now();
     const after = before.map((el) => ({ ...el, locked: shouldLock, updatedAt: now }));
-    const cmd = createReplaceElementsCommand(
-      createId(),
-      activePageId,
-      before,
-      after,
-      shouldLock ? 'Lock selection' : 'Unlock selection',
+    executeSceneCommand(
+      createReplaceElementsCommand(
+        createId(),
+        activePageId,
+        before,
+        after,
+        shouldLock ? 'Lock selection' : 'Unlock selection',
+      ),
+      get,
+      set,
     );
-    executeSceneCommand(cmd, get, set);
   },
 
   deleteSelected: () => {
     const { activePageId, elements, selectedIds } = get();
     if (!activePageId || selectedIds.length === 0) return;
-    const selectedSet = new Set(selectedIds);
-    const removable = elements.filter((el) => selectedSet.has(el.id) && !el.locked);
+    const expanded = expandSelectionWithGroups(selectedIds, elements);
+    const removable = elements.filter((el) => expanded.has(el.id) && !el.locked);
     if (removable.length === 0) return;
-
-    const cmd = createRemoveElementsCommand(createId(), activePageId, removable, 'Delete selection');
-    executeSceneCommand(cmd, get, set);
+    executeSceneCommand(
+      createRemoveElementsCommand(createId(), activePageId, removable, 'Delete selection'),
+      get,
+      set,
+    );
     set({ selectedIds: [], editingTextId: null });
   },
 
@@ -1081,6 +1624,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       activePageId: changedPage ? command.pageId : activePageId,
       selectedIds: [],
       editingTextId: null,
+      elkPreview: null,
       canUndo: history.canUndo(),
       canRedo: history.canRedo(),
       toastMessage: changedPage
@@ -1101,6 +1645,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       activePageId: changedPage ? command.pageId : activePageId,
       selectedIds: [],
       editingTextId: null,
+      elkPreview: null,
       canUndo: history.canUndo(),
       canRedo: history.canRedo(),
       toastMessage: changedPage

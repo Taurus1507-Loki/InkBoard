@@ -56,3 +56,16 @@
   - `npm run test:e2e`: **PASS** — 3/3 Chromium E2E tests passed (`phase0-smoke`, `v01-drawing-mvp`, `v02-notebook-pdf`: imported real 2-page PDF, annotated both pages, reloaded browser, verified both PDF pages and editable annotations restored with 0 errors)
 - **Visual Verification**: Inspected `docs/screenshots/v02-notebook-pdf.png` — single-row floating ink pill, collapsible Pages (3) panel with drag handles & page settings, clean PDF background + Lime ink overlay.
 - **Verdict**: **PASS** — Proceeding to V0.3 (Engineering Canvas).
+
+---
+
+## V0.3 — Engineering Canvas Gate — 2026-12-10 — PASS
+
+- **Commands Executed & Real Results**:
+  - `npm run lint`: **PASS** (0 errors)
+  - `npm run typecheck`: **PASS** (0 errors)
+  - `npm test`: **PASS** — 7 test files, 23/23 tests passed (including live port-connector tracking, RBush spatial index, align/distribute, DOMPurify SVG XSS stripping, all 14 Zod-validated templates, and deterministic ELK layout)
+  - `npm run build`: **PASS** (code-split lazy `elk.bundled-*.js` chunk)
+  - `npm run test:e2e`: **PASS** — 4/4 Chromium E2E tests passed (`phase0-smoke`, `v01-drawing-mvp`, `v02-notebook-pdf`, `v03-engineering-canvas`: System Architecture template insert, ELK Preview -> Apply -> Undo, Kubernetes engineering icon insert, Minimap & Export SVG check, 0 errors)
+- **Visual Verification**: Inspected `docs/screenshots/v03-engineering-canvas.png` — Eraser-inspired dark floating vertical left rail, System Architecture nodes + elbow connectors + cylinder DB, Right Inspector, and live Minimap rendering cleanly.
+- **Verdict**: **PASS** — Proceeding to V0.4 (Code Diagrams & Technical Documentation).

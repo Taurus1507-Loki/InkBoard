@@ -21,6 +21,7 @@ import {
   Moon,
   MousePointer2,
   PanelLeft,
+  PanelRight,
   PenTool,
   Plus,
   Presentation,
@@ -60,6 +61,9 @@ import {
 } from '@/export/exportService';
 import { renderPdfPageToDataUrl } from '@/features/notebooks/pdfService';
 import { PageSidebar } from '@/features/notebooks/PageSidebar';
+import { DiagramToolbarRail } from './DiagramToolbarRail';
+import { RightInspector } from './RightInspector';
+import { Minimap } from './Minimap';
 import { InkCanvas } from './InkCanvas';
 import { useCanvasStore } from './canvasStore';
 
@@ -116,6 +120,8 @@ export function EditorWorkspace() {
   const fingerDrawingEnabled = useCanvasStore((s) => s.fingerDrawingEnabled);
   const showGrid = useCanvasStore((s) => s.showGrid);
   const leftSidebarOpen = useCanvasStore((s) => s.leftSidebarOpen);
+  const rightInspectorOpen = useCanvasStore((s) => s.rightInspectorOpen);
+  const showMinimap = useCanvasStore((s) => s.showMinimap);
   const presentationMode = useCanvasStore((s) => s.presentationMode);
   const spotlightEnabled = useCanvasStore((s) => s.spotlightEnabled);
   const camera = useCanvasStore((s) => s.camera);
@@ -143,6 +149,7 @@ export function EditorWorkspace() {
   const setFingerDrawingEnabled = useCanvasStore((s) => s.setFingerDrawingEnabled);
   const setShowGrid = useCanvasStore((s) => s.setShowGrid);
   const setLeftSidebarOpen = useCanvasStore((s) => s.setLeftSidebarOpen);
+  const setRightInspectorOpen = useCanvasStore((s) => s.setRightInspectorOpen);
   const setPresentationMode = useCanvasStore((s) => s.setPresentationMode);
   const setSpotlightEnabled = useCanvasStore((s) => s.setSpotlightEnabled);
   const setCamera = useCanvasStore((s) => s.setCamera);
@@ -247,6 +254,12 @@ export function EditorWorkspace() {
             break;
           case 'o':
             setActiveTool('ellipse');
+            break;
+          case 'a':
+            setActiveTool('connector');
+            break;
+          case 'f':
+            setActiveTool('frame');
             break;
           case '?':
             setShowShortcutsModal((prev) => !prev);
@@ -657,6 +670,17 @@ export function EditorWorkspace() {
 
             <button
               type="button"
+              onClick={() => setRightInspectorOpen(!rightInspectorOpen)}
+              aria-pressed={rightInspectorOpen}
+              aria-label="Toggle right inspector"
+              title="Properties, Layers, Alignment & ELK Auto-Layout"
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15 ${rightInspectorOpen ? 'bg-white/20' : ''}`}
+            >
+              <PanelRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
               onClick={toggleTheme}
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
               title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
@@ -684,6 +708,12 @@ export function EditorWorkspace() {
           ) : (
             <InkCanvas />
           )}
+
+          {/* Eraser-Style Floating Left Diagramming Rail */}
+          {!presentationMode && <DiagramToolbarRail />}
+
+          {/* Toggleable Canvas Minimap */}
+          {!presentationMode && showMinimap && <Minimap />}
 
           {/* Teaching / Presentation Floating Controls */}
           {presentationMode && (
@@ -1153,6 +1183,9 @@ export function EditorWorkspace() {
             </div>
           )}
         </div>
+
+        {/* Right Properties, Layers & Auto-Layout Inspector (hides during handwriting) */}
+        {!presentationMode && rightInspectorOpen && <RightInspector />}
       </div>
 
       {/* Bottom Navigation, Page Switcher & Zoom Bar */}

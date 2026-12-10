@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), aligned with the versioned roadmap in [`ROADMAP.md`](ROADMAP.md).
 
+## [0.3.0] — V0.3: Engineering Canvas (Eraser-Style Visual Diagramming) (2026-12-10)
+
+### Added
+- **Eraser-Style Vertical Left Rail** (`src/features/canvas/DiagramToolbarRail.tsx`): Floating dark rail with shortcut badges (`+ /`, `V`, `R`, `O`, `A`, `L`, `D`, `T`, `I`, `F`; zero AI controls), shape picker (rectangle, rounded-rect, ellipse, diamond, triangle, cylinder, cloud, sticky note, swimlane), searchable engineering icon library (13 generic symbols across Servers, Databases, Queues, Load Balancers, API Gateways, Caches, Clients, Containers, Networks, Kubernetes, Cloud Services), favorites, and DOMPurify-sanitized custom SVG import.
+- **14 Editable Manual Starter Templates** (`src/features/canvas/diagramTemplates.ts`): System Architecture, C4 Context/Container, Microservices, Data Pipelines, Deployment Topology, Flowchart, ERD, Sequence Diagram, UML Class/State, BPMN Process, Network Topology, Mind Map, Wireframe, and Basic Roadmap.
+- **Port-Attached Connectors & Layout Core** (`src/core/geometry/connectors.ts`, `spatialIndex.ts`, `alignment.ts`, `svgSanitizer.ts`): Live port resolution keeping straight/elbow/curved connectors attached during move/resize, `rbush` spatial indexing & viewport culling, alignment/distribution, smart snap guides, marquee selection, grouping/ungrouping, z-order, keyboard nudging, and Frame containers.
+- **Deterministic ELK Auto-Layout** (`src/workers/elkLayout.ts`): Lazy-loaded `elkjs` layered layout with preview overlay, stale-request cancellation, and single-step command undo.
+- **Right Properties & Outline Inspector + Minimap** (`src/features/canvas/RightInspector.tsx`, `Minimap.tsx`): Editable labels, style presets, dashed/shadow/fill/border controls, auto-hides during handwriting, searchable accessible object outline, frame jump navigation, and clickable minimap.
+
 ## [0.2.0] — V0.2: Notebook, Multi-Page PDF Annotation & Export (2026-12-10)
 
 ### Added
