@@ -3,6 +3,16 @@
 All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), aligned with the versioned roadmap in [`ROADMAP.md`](ROADMAP.md).
 
+## [0.2.0] — V0.2: Notebook, Multi-Page PDF Annotation & Export (2026-12-10)
+
+### Added
+- **Dashboard & Organization** (`src/features/notebooks/Dashboard.tsx`, `src/storage/local/workspaceRepository.ts`): Workspaces, folders, breadcrumbs, All/Recent/Pinned/Archived/Trash views, search across titles/tags/typed content, tag editing, sorting, Grid/List views, template creation modal, destructive confirmations, and 3 starter demo files.
+- **Notebook Pages & Templates** (`src/features/notebooks/PageSidebar.tsx`): Fixed-size A4/Letter/custom portrait & landscape pages, Blank/Ruled/Grid/Dotted/Cornell/Dark paper templates, drag-to-reorder page thumbnails, add/duplicate/delete/bookmark pages, and cross-page undo notifications.
+- **Notebook Tools**: Freehand Lasso polygon selection (`src/core/geometry/lasso.ts`), copy/paste (`Ctrl+C`/`Ctrl+V`), inline-editable typed text boxes (`T`), SHA-256 content-addressed image uploads (`src/storage/local/assetRepository.ts`), and basic shapes (`R`/`O`).
+- **Multi-Page PDF Import & Annotation** (`src/features/notebooks/pdfService.ts`): Local bundled PDF.js worker rendering PDF pages separately from editable vector annotations, preserving original PDF bytes in Dexie IndexedDB across reloads.
+- **Export Pipeline** (`src/export/exportService.ts`): Export selection, current page, or all pages to PNG (2x solid/transparent), vector SVG, and Annotated PDF via `pdf-lib` (preserving original PDF pages + overlaying editable ink/text/shapes).
+- **Teaching / Presentation Mode**: Distraction-free full-canvas mode with fading Laser Pointer trail, Spotlight mask, and optional browser screen recording (`getDisplayMedia` + `MediaRecorder`).
+
 ## [0.1.0] — V0.1: Drawing MVP (2026-12-10)
 
 ### Added

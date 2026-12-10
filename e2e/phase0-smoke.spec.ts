@@ -11,7 +11,7 @@ test.describe('Phase 0 Foundation Smoke', () => {
     });
 
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Local Workspace' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New File' })).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
     await page.getByRole('button', { name: /Switch to light theme/i }).click();

@@ -1,44 +1,65 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Check,
+  Circle as CircleIcon,
   Copy,
+  Download,
   Eraser,
+  FileUp,
   Grid,
   Hand,
   HelpCircle,
   Highlighter,
   Home,
+  Image as ImageIcon,
   Keyboard,
+  Lasso,
   Lock,
   Maximize2,
   Minus,
   Moon,
   MousePointer2,
+  PanelLeft,
   PenTool,
   Plus,
+  Presentation,
+  Radio,
   Redo2,
   RotateCcw,
   RotateCw,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Star,
   Sun,
   Trash2,
+  Type,
   Undo2,
   Unlock,
+  Video,
   X,
 } from 'lucide-react';
 import {
   DEFAULT_INK_SWATCHES,
   INK_PRESETS,
   computeFitViewport,
+  getElementBBox,
   getStrokeSvgPath,
   unionBoxes,
 } from '@/core/geometry';
 import type { InkToolPreset, StrokePoint } from '@/core/model';
 import { useThemeStore } from '@/app/themeStore';
 import { DEFAULT_SCRATCHPAD_FILE_ID } from '@/storage/local/fileRepository';
+import { getAssetBlob } from '@/storage/local/assetRepository';
+import {
+  exportElementsToSvg,
+  exportNotebookToPdfBytes,
+  exportPageToPngBlob,
+  triggerBrowserDownload,
+} from '@/export/exportService';
+import { renderPdfPageToDataUrl } from '@/features/notebooks/pdfService';
+import { PageSidebar } from '@/features/notebooks/PageSidebar';
 import { InkCanvas } from './InkCanvas';
 import { useCanvasStore } from './canvasStore';
 
@@ -60,12 +81,23 @@ export function EditorWorkspace() {
   const { fileId } = useParams();
   const resolvedFileId = fileId || DEFAULT_SCRATCHPAD_FILE_ID;
 
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+
   const { theme, toggleTheme } = useThemeStore();
   const [showStylePopover, setShowStylePopover] = useState(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportFormat, setExportFormat] = useState<'png' | 'svg' | 'pdf'>('pdf');
+  const [exportScope, setExportScope] = useState<'page' | 'all' | 'selection'>('all');
+  const [exportBg, setExportBg] = useState<'solid' | 'transparent'>('solid');
+  const [exportBusy, setExportBusy] = useState(false);
+  const [recording, setRecording] = useState(false);
 
   const loading = useCanvasStore((s) => s.loading);
   const file = useCanvasStore((s) => s.file);
+  const pages = useCanvasStore((s) => s.pages);
   const elements = useCanvasStore((s) => s.elements);
   const activePageId = useCanvasStore((s) => s.activePageId);
   const selectedIds = useCanvasStore((s) => s.selectedIds);
@@ -83,6 +115,9 @@ export function EditorWorkspace() {
   const eraserRadius = useCanvasStore((s) => s.eraserRadius);
   const fingerDrawingEnabled = useCanvasStore((s) => s.fingerDrawingEnabled);
   const showGrid = useCanvasStore((s) => s.showGrid);
+  const leftSidebarOpen = useCanvasStore((s) => s.leftSidebarOpen);
+  const presentationMode = useCanvasStore((s) => s.presentationMode);
+  const spotlightEnabled = useCanvasStore((s) => s.spotlightEnabled);
   const camera = useCanvasStore((s) => s.camera);
   const canUndo = useCanvasStore((s) => s.canUndo);
   const canRedo = useCanvasStore((s) => s.canRedo);
@@ -107,24 +142,29 @@ export function EditorWorkspace() {
   const setEraserRadius = useCanvasStore((s) => s.setEraserRadius);
   const setFingerDrawingEnabled = useCanvasStore((s) => s.setFingerDrawingEnabled);
   const setShowGrid = useCanvasStore((s) => s.setShowGrid);
+  const setLeftSidebarOpen = useCanvasStore((s) => s.setLeftSidebarOpen);
+  const setPresentationMode = useCanvasStore((s) => s.setPresentationMode);
+  const setSpotlightEnabled = useCanvasStore((s) => s.setSpotlightEnabled);
   const setCamera = useCanvasStore((s) => s.setCamera);
+  const setActivePage = useCanvasStore((s) => s.setActivePage);
+  const addImageFile = useCanvasStore((s) => s.addImageFile);
+  const importPdfFile = useCanvasStore((s) => s.importPdfFile);
   const undo = useCanvasStore((s) => s.undo);
   const redo = useCanvasStore((s) => s.redo);
   const recolorSelected = useCanvasStore((s) => s.recolorSelected);
   const transformSelected = useCanvasStore((s) => s.transformSelected);
+  const copySelected = useCanvasStore((s) => s.copySelected);
+  const pasteClipboard = useCanvasStore((s) => s.pasteClipboard);
   const duplicateSelected = useCanvasStore((s) => s.duplicateSelected);
   const toggleLockSelected = useCanvasStore((s) => s.toggleLockSelected);
   const deleteSelected = useCanvasStore((s) => s.deleteSelected);
   const showToast = useCanvasStore((s) => s.showToast);
 
-  // Load scene and flush on safe boundaries
   useEffect(() => {
     void loadFile(resolvedFileId);
 
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        void flushSave();
-      }
+      if (document.visibilityState === 'hidden') void flushSave();
     };
     const onPageHide = () => {
       void flushSave();
@@ -138,7 +178,6 @@ export function EditorWorkspace() {
     };
   }, [resolvedFileId, loadFile, flushSave]);
 
-  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -149,9 +188,22 @@ export function EditorWorkspace() {
         undo();
         return;
       }
-      if ((mod && e.key.toLowerCase() === 'y') || (mod && e.shiftKey && e.key.toLowerCase() === 'z')) {
+      if (
+        (mod && e.key.toLowerCase() === 'y') ||
+        (mod && e.shiftKey && e.key.toLowerCase() === 'z')
+      ) {
         e.preventDefault();
         redo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        copySelected();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        pasteClipboard();
         return;
       }
       if (mod && e.key.toLowerCase() === 'd') {
@@ -171,6 +223,9 @@ export function EditorWorkspace() {
           case 'v':
             setActiveTool('select');
             break;
+          case 'l':
+            setActiveTool('lasso');
+            break;
           case 'h':
             setActiveTool('hand');
             break;
@@ -184,25 +239,50 @@ export function EditorWorkspace() {
           case 'e':
             setActiveTool('eraser');
             break;
+          case 't':
+            setActiveTool('text');
+            break;
+          case 'r':
+            setActiveTool('rect');
+            break;
+          case 'o':
+            setActiveTool('ellipse');
+            break;
           case '?':
             setShowShortcutsModal((prev) => !prev);
             break;
           case 'escape':
             setShowStylePopover(false);
             setShowShortcutsModal(false);
+            setShowExportModal(false);
+            if (presentationMode) setPresentationMode(false);
             break;
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [deleteSelected, duplicateSelected, redo, selectedIds.length, setActiveTool, undo]);
+  }, [
+    copySelected,
+    deleteSelected,
+    duplicateSelected,
+    pasteClipboard,
+    presentationMode,
+    redo,
+    selectedIds.length,
+    setActiveTool,
+    setPresentationMode,
+    undo,
+  ]);
 
   useEffect(() => {
     if (!toastMessage) return;
-    const t = setTimeout(() => showToast(null), 2600);
+    const t = setTimeout(() => showToast(null), 2800);
     return () => clearTimeout(t);
   }, [toastMessage, showToast]);
+
+  const activePageIndex = pages.findIndex((p) => p.id === activePageId);
+  const activePage = pages[activePageIndex] ?? null;
 
   const pageElements = useMemo(
     () => elements.filter((el) => el.pageId === activePageId),
@@ -228,9 +308,17 @@ export function EditorWorkspace() {
   }, [inkPreset, inkSize, inkSmoothing, simulatePressure]);
 
   const handleFitContent = () => {
-    const boxes = pageElements
-      .filter((el) => el.type === 'stroke')
-      .map((el) => el.bbox);
+    if (activePage?.kind === 'fixed') {
+      setCamera(
+        computeFitViewport(
+          [0, 0, activePage.width, activePage.height],
+          window.innerWidth - (leftSidebarOpen ? 240 : 0),
+          window.innerHeight - 96,
+        ),
+      );
+      return;
+    }
+    const boxes = pageElements.map(getElementBBox);
     const merged = unionBoxes(boxes);
     if (!merged) {
       setCamera({ x: 0, y: 0, zoom: 1 });
@@ -239,663 +327,1014 @@ export function EditorWorkspace() {
     setCamera(computeFitViewport(merged, window.innerWidth, window.innerHeight - 96));
   };
 
+  const handleRunExport = async () => {
+    if (!file) return;
+    setExportBusy(true);
+    try {
+      const safeName = (file.title || 'inkboard').replace(/[^a-z0-9-_]+/gi, '_').toLowerCase();
+      if (exportFormat === 'pdf') {
+        const targetPages =
+          exportScope === 'page' && activePage ? [activePage] : pages;
+        const pdfBytes = await exportNotebookToPdfBytes(targetPages, elements, getAssetBlob);
+        const ab = new ArrayBuffer(pdfBytes.byteLength);
+        new Uint8Array(ab).set(pdfBytes);
+        triggerBrowserDownload(new Blob([ab], { type: 'application/pdf' }), `${safeName}.pdf`);
+      } else {
+        const targetEls =
+          exportScope === 'selection' && selectedElements.length > 0
+            ? selectedElements
+            : pageElements;
+        const bgColor = activePage?.backgroundColor ?? (theme === 'dark' ? '#1b1c1e' : '#ffffff');
+        if (exportFormat === 'svg') {
+          const svg = exportElementsToSvg(targetEls, activePage, {
+            background: exportBg,
+            backgroundColor: bgColor,
+          });
+          triggerBrowserDownload(
+            new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+            `${safeName}.svg`,
+          );
+        } else {
+          let pdfUrl: string | null = null;
+          if (activePage?.pdfAssetId && typeof activePage.pdfPageIndex === 'number') {
+            pdfUrl = await renderPdfPageToDataUrl(activePage.pdfAssetId, activePage.pdfPageIndex, 2);
+          }
+          const pngBlob = await exportPageToPngBlob(
+            targetEls,
+            activePage,
+            { background: exportBg, backgroundColor: bgColor, scale: 2 },
+            pdfUrl,
+          );
+          triggerBrowserDownload(pngBlob, `${safeName}.png`);
+        }
+      }
+      setShowExportModal(false);
+      showToast(`Exported ${exportFormat.toUpperCase()} successfully`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Export failed');
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const handleToggleScreenRecord = async () => {
+    if (recording && recorderRef.current) {
+      recorderRef.current.stop();
+      setRecording(false);
+      return;
+    }
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.getDisplayMedia ||
+      typeof MediaRecorder === 'undefined'
+    ) {
+      showToast('Screen recording is not supported by this browser/device.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const chunks: BlobPart[] = [];
+      const rec = new MediaRecorder(stream);
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) chunks.push(ev.data);
+      };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        triggerBrowserDownload(blob, `inkboard-session-${Date.now()}.webm`);
+        setRecording(false);
+      };
+      recorderRef.current = rec;
+      rec.start();
+      setRecording(true);
+      showToast('Screen recording started (click Stop to download .webm)');
+    } catch {
+      showToast('Screen recording cancelled or permission denied.');
+    }
+  };
+
   const isFavorite = favoriteColors.some((c) => c.toLowerCase() === inkColor.toLowerCase());
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[var(--bg-app)]">
-      {/* Goodnotes-inspired Blue Accent Top Bar */}
-      <header
-        className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3"
-        style={{
-          backgroundColor: 'var(--accent-bar-bg)',
-          borderColor: 'var(--accent-bar-border)',
-          color: 'var(--accent-bar-text)',
+      {/* Hidden file inputs for Image & PDF */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) await addImageFile(f);
         }}
-      >
-        {/* Left: Home, Title, Undo/Redo, Save status */}
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Link
-            to="/"
-            aria-label="Back to Dashboard"
-            title="Back to Dashboard"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/90 hover:bg-white/15 hover:text-white"
-          >
-            <Home className="h-4 w-4" aria-hidden="true" />
-          </Link>
+        className="hidden"
+      />
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf"
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) await importPdfFile(f);
+        }}
+        className="hidden"
+      />
 
-          <input
-            aria-label="Document title"
-            value={file?.title ?? 'Loading...'}
-            onChange={(e) => setFileTitle(e.target.value)}
-            className="w-36 truncate rounded-md bg-white/10 px-2 py-1 text-xs font-semibold text-white placeholder-white/60 hover:bg-white/15 focus:bg-white/20 sm:w-48"
-          />
-
-          <div className="mx-1 h-5 w-px bg-white/20" aria-hidden="true" />
-
-          <button
-            type="button"
-            onClick={undo}
-            disabled={!canUndo}
-            aria-label="Undo"
-            title="Undo (Ctrl+Z)"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15 disabled:opacity-40"
-          >
-            <Undo2 className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={redo}
-            disabled={!canRedo}
-            aria-label="Redo"
-            title="Redo (Ctrl+Y)"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15 disabled:opacity-40"
-          >
-            <Redo2 className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-
-        {/* Center: Primary Tools (White active pill inspired by reference-notebook.jpg) */}
-        <div
-          role="toolbar"
-          aria-label="Primary drawing tools"
-          className="flex items-center gap-1 rounded-lg bg-black/15 p-1"
+      {/* Top Blue Accent Bar (hidden in Teaching Presentation Mode) */}
+      {!presentationMode && (
+        <header
+          className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3"
+          style={{
+            backgroundColor: 'var(--accent-bar-bg)',
+            borderColor: 'var(--accent-bar-border)',
+            color: 'var(--accent-bar-text)',
+          }}
         >
-          {(
-            [
-              { id: 'select', label: 'Select (V)', icon: MousePointer2 },
-              { id: 'hand', label: 'Pan / Hand (H)', icon: Hand },
-              { id: 'pen', label: 'Pen (P)', icon: PenTool },
-              { id: 'highlighter', label: 'Highlighter (M)', icon: Highlighter },
-              { id: 'eraser', label: 'Eraser (E)', icon: Eraser },
-            ] as const
-          ).map((tool) => {
-            const Icon = tool.icon;
-            const active = activeTool === tool.id;
-            return (
-              <button
-                key={tool.id}
-                type="button"
-                aria-label={tool.label}
-                aria-pressed={active}
-                title={tool.label}
-                onClick={() => setActiveTool(tool.id)}
-                className={`inline-flex h-8 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-white text-[#1d4ed8] shadow-sm'
-                    : 'text-white/90 hover:bg-white/15 hover:text-white'
-                }`}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                <span className="hidden md:inline">{tool.label.split(' ')[0]}</span>
-              </button>
-            );
-          })}
-        </div>
+          {/* Left: Home, Sidebar toggle, Title, Undo/Redo */}
+          <div className="flex min-w-0 items-center gap-1">
+            <Link
+              to="/"
+              aria-label="Back to Dashboard"
+              title="Back to Dashboard"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/90 hover:bg-white/15 hover:text-white"
+            >
+              <Home className="h-4 w-4" aria-hidden="true" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => setLeftSidebarOpen(!leftSidebarOpen)}
+              aria-pressed={leftSidebarOpen}
+              aria-label="Toggle pages panel"
+              title="Pages & Paper Templates"
+              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white hover:bg-white/15 ${leftSidebarOpen ? 'bg-white/20' : ''}`}
+            >
+              <PanelLeft className="h-4 w-4" aria-hidden="true" />
+            </button>
 
-        {/* Right: Save Status, Finger Drawing Toggle, Grid, Shortcuts, Theme */}
-        <div className="flex items-center gap-1.5">
-          <span
-            data-testid="save-status"
-            role="status"
-            aria-live="polite"
-            title={saveError ?? 'Local IndexedDB autosave status'}
-            className="hidden items-center gap-1 rounded-full bg-black/20 px-2.5 py-1 text-[11px] font-medium text-white sm:inline-flex"
-          >
-            <span
-              className="h-2 w-2 rounded-full"
-              style={{
-                backgroundColor:
-                  saveStatus === 'error'
-                    ? 'var(--status-error)'
-                    : saveStatus === 'saving'
-                      ? 'var(--status-saving)'
-                      : 'var(--status-saved)',
-              }}
+            <input
+              aria-label="Document title"
+              value={file?.title ?? 'Loading...'}
+              onChange={(e) => setFileTitle(e.target.value)}
+              className="w-32 truncate rounded-md bg-white/10 px-2 py-1 text-xs font-semibold text-white placeholder-white/60 hover:bg-white/15 focus:bg-white/20 sm:w-44"
             />
-            {saveStatus === 'saving'
-              ? 'Saving...'
-              : saveStatus === 'error'
-                ? 'Save Error'
-                : 'Saved'}
-          </span>
 
-          <button
-            type="button"
-            onClick={() => setFingerDrawingEnabled(!fingerDrawingEnabled)}
-            aria-pressed={fingerDrawingEnabled}
-            aria-label="Toggle finger drawing"
-            title={
-              fingerDrawingEnabled
-                ? 'Finger Drawing ON (best-effort palm rejection pauses touch while stylus is active)'
-                : 'Finger Drawing OFF (touch pans canvas; stylus draws)'
-            }
-            className={`hidden h-8 items-center rounded-md px-2 text-[11px] font-medium sm:inline-flex ${
-              fingerDrawingEnabled ? 'bg-white/20 text-white' : 'bg-black/20 text-white/75'
-            }`}
-          >
-            {fingerDrawingEnabled ? 'Touch: Draw' : 'Touch: Pan'}
-          </button>
+            <div className="mx-0.5 h-5 w-px bg-white/20" aria-hidden="true" />
 
-          <button
-            type="button"
-            onClick={() => setShowGrid(!showGrid)}
-            aria-pressed={showGrid}
-            aria-label="Toggle canvas grid"
-            title="Toggle background grid"
-            className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15 ${
-              showGrid ? 'bg-white/20' : ''
-            }`}
-          >
-            <Grid className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowShortcutsModal(true)}
-            aria-label="Keyboard shortcuts"
-            title="Keyboard shortcuts (?)"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15"
-          >
-            <HelpCircle className="h-4 w-4" aria-hidden="true" />
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15"
-          >
-            {theme === 'dark' ? (
-              <Sun className="h-4 w-4" aria-hidden="true" />
-            ) : (
-              <Moon className="h-4 w-4" aria-hidden="true" />
-            )}
-          </button>
-        </div>
-      </header>
-
-      {/* Main Canvas Stage Container */}
-      <div className="relative flex-1 overflow-hidden">
-        {loading ? (
-          <div className="flex h-full items-center justify-center text-sm text-[var(--text-secondary)]">
-            Loading local canvas...
+            <button
+              type="button"
+              onClick={undo}
+              disabled={!canUndo}
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15 disabled:opacity-40"
+            >
+              <Undo2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={redo}
+              disabled={!canRedo}
+              aria-label="Redo"
+              title="Redo (Ctrl+Y)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15 disabled:opacity-40"
+            >
+              <Redo2 className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
-        ) : (
-          <InkCanvas />
-        )}
 
-        {/* Goodnotes-inspired Floating Sub-Toolbar Pill (Ink Presets, Thickness, Color Swatches) */}
-        {(activeTool === 'pen' || activeTool === 'highlighter') && (
+          {/* Center: Notebook & Drawing Tools */}
           <div
-            role="region"
-            aria-label="Ink tool properties"
-            className="pointer-events-auto absolute left-1/2 top-3 z-20 flex max-w-[96vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-float)] xl:flex-nowrap xl:rounded-full"
+            role="toolbar"
+            aria-label="Primary drawing tools"
+            className="flex items-center gap-0.5 overflow-x-auto rounded-lg bg-black/15 p-1"
           >
-            {/* 5 Deterministic Ink Presets */}
-            <div className="flex items-center gap-1" role="group" aria-label="Ink presets">
-              {(Object.keys(INK_PRESETS) as InkToolPreset[]).map((presetKey) => {
-                const preset = INK_PRESETS[presetKey];
-                const isSelected = inkPreset === presetKey;
-                return (
-                  <button
-                    key={presetKey}
-                    type="button"
-                    onClick={() => setInkPreset(presetKey)}
-                    aria-pressed={isSelected}
-                    title={preset.label}
-                    className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-                      isSelected
-                        ? 'bg-[var(--accent-primary)] text-white'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {preset.label}
-                  </button>
-                );
-              })}
-            </div>
+            {(
+              [
+                { id: 'select', label: 'Select (V)', icon: MousePointer2 },
+                { id: 'lasso', label: 'Lasso (L)', icon: Lasso },
+                { id: 'hand', label: 'Pan (H)', icon: Hand },
+                { id: 'pen', label: 'Pen (P)', icon: PenTool },
+                { id: 'highlighter', label: 'Highlighter (M)', icon: Highlighter },
+                { id: 'eraser', label: 'Eraser (E)', icon: Eraser },
+                { id: 'text', label: 'Text (T)', icon: Type },
+                { id: 'rect', label: 'Rectangle (R)', icon: Square },
+                { id: 'ellipse', label: 'Ellipse (O)', icon: CircleIcon },
+                { id: 'laser', label: 'Laser Pointer', icon: Radio },
+              ] as const
+            ).map((tool) => {
+              const Icon = tool.icon;
+              const active = activeTool === tool.id;
+              return (
+                <button
+                  key={tool.id}
+                  type="button"
+                  aria-label={tool.label}
+                  aria-pressed={active}
+                  title={tool.label}
+                  onClick={() => setActiveTool(tool.id)}
+                  className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-xs font-medium transition-colors ${
+                    active
+                      ? 'bg-white text-[#1d4ed8] shadow-sm'
+                      : 'text-white/90 hover:bg-white/15 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </button>
+              );
+            })}
 
-            <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+            <div className="mx-0.5 h-5 w-px bg-white/20" aria-hidden="true" />
 
-            {/* 3 Quick Thickness Dots */}
-            <div className="flex items-center gap-1" role="group" aria-label="Stroke thickness">
-              {THICKNESS_DOTS.map((dot) => {
-                const active = Math.abs(inkSize - dot.size) < 1.2;
-                return (
-                  <button
-                    key={dot.label}
-                    type="button"
-                    onClick={() => setInkSize(dot.size)}
-                    aria-label={`${dot.label} stroke (${dot.size}px)`}
-                    aria-pressed={active}
-                    title={`${dot.label} (${dot.size}px)`}
-                    className={`flex h-7 w-7 items-center justify-center rounded-full ${
-                      active
-                        ? 'bg-[var(--bg-surface-hover)] ring-1 ring-[var(--accent-primary)]'
-                        : 'hover:bg-[var(--bg-surface-hover)]'
-                    }`}
-                  >
-                    <span
-                      className="rounded-full bg-[var(--text-primary)]"
-                      style={{
-                        width: Math.max(4, Math.min(14, dot.size + 2)),
-                        height: Math.max(4, Math.min(14, dot.size + 2)),
-                      }}
-                    />
-                  </button>
-                );
-              })}
-            </div>
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              aria-label="Insert image"
+              title="Insert image"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/90 hover:bg-white/15"
+            >
+              <ImageIcon className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => pdfInputRef.current?.click()}
+              aria-label="Import PDF"
+              title="Import PDF to annotate"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white/90 hover:bg-white/15"
+            >
+              <FileUp className="h-4 w-4 text-[var(--ink-amber)]" aria-hidden="true" />
+            </button>
+          </div>
 
-            <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-
-            {/* Quick Swatches (Lime, Amber, Warm Cream, Sky, Coral, White) + Custom Picker */}
-            <div className="flex items-center gap-1.5" role="group" aria-label="Ink colors">
-              {DEFAULT_INK_SWATCHES.map((swatch) => {
-                const active = inkColor.toLowerCase() === swatch.color.toLowerCase();
-                return (
-                  <button
-                    key={swatch.color}
-                    type="button"
-                    onClick={() => setInkColor(swatch.color)}
-                    aria-label={`Color ${swatch.name}`}
-                    aria-pressed={active}
-                    title={swatch.name}
-                    className={`h-6 w-6 rounded-full border transition-transform ${
-                      active
-                        ? 'scale-110 border-white ring-2 ring-[var(--accent-primary)]'
-                        : 'border-white/25 hover:scale-105'
-                    }`}
-                    style={{ backgroundColor: swatch.color }}
-                  />
-                );
-              })}
-
-              <label
-                title="Custom ink color"
-                className="relative flex h-6 w-6 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[var(--border-strong)]"
+          {/* Right: Save Status, Export, Present, Touch, Grid, Theme */}
+          <div className="flex items-center gap-1">
+            <span
+              data-testid="save-status"
+              role="status"
+              aria-live="polite"
+              title={saveError ?? 'Local IndexedDB autosave status'}
+              className="hidden items-center gap-1 rounded-full bg-black/20 px-2 py-1 text-[11px] font-medium text-white lg:inline-flex"
+            >
+              <span
+                className="h-2 w-2 rounded-full"
                 style={{
-                  background:
-                    'conic-gradient(from 0deg, #f59e0b, #c6f043, #38bdf8, #a855f7, #fb7185, #f59e0b)',
+                  backgroundColor:
+                    saveStatus === 'error'
+                      ? 'var(--status-error)'
+                      : saveStatus === 'saving'
+                        ? 'var(--status-saving)'
+                        : 'var(--status-saved)',
                 }}
+              />
+              {saveStatus === 'saving'
+                ? 'Saving...'
+                : saveStatus === 'error'
+                  ? 'Error'
+                  : 'Saved'}
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setShowExportModal(true)}
+              aria-label="Export"
+              title="Export PNG, SVG, or Annotated PDF"
+              className="inline-flex h-8 items-center gap-1 rounded-md bg-white/15 px-2 text-xs font-medium text-white hover:bg-white/25"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">Export</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPresentationMode(true);
+                setActiveTool('laser');
+              }}
+              aria-label="Teaching and presentation mode"
+              title="Teaching / Presentation Mode"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15"
+            >
+              <Presentation className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFingerDrawingEnabled(!fingerDrawingEnabled)}
+              aria-pressed={fingerDrawingEnabled}
+              aria-label="Toggle finger drawing"
+              title={
+                fingerDrawingEnabled
+                  ? 'Finger Drawing ON (best-effort palm rejection pauses touch while stylus is active)'
+                  : 'Finger Drawing OFF (touch pans canvas; stylus draws)'
+              }
+              className={`hidden h-8 items-center rounded-md px-2 text-[11px] font-medium xl:inline-flex ${
+                fingerDrawingEnabled ? 'bg-white/20 text-white' : 'bg-black/20 text-white/75'
+              }`}
+            >
+              {fingerDrawingEnabled ? 'Touch: Draw' : 'Touch: Pan'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowGrid(!showGrid)}
+              aria-pressed={showGrid}
+              aria-label="Toggle canvas grid"
+              title="Toggle background grid"
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15 ${showGrid ? 'bg-white/20' : ''}`}
+            >
+              <Grid className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowShortcutsModal(true)}
+              aria-label="Keyboard shortcuts"
+              title="Keyboard shortcuts (?)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15"
+            >
+              <HelpCircle className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-white hover:bg-white/15"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Moon className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </header>
+      )}
+
+      {/* Body: Collapsible Page Sidebar + Canvas */}
+      <div className="flex flex-1 overflow-hidden">
+        {!presentationMode && leftSidebarOpen && <PageSidebar />}
+
+        <div className="relative flex-1 overflow-hidden">
+          {loading ? (
+            <div className="flex h-full items-center justify-center text-sm text-[var(--text-secondary)]">
+              Loading local workspace...
+            </div>
+          ) : (
+            <InkCanvas />
+          )}
+
+          {/* Teaching / Presentation Floating Controls */}
+          {presentationMode && (
+            <div
+              role="region"
+              aria-label="Teaching mode controls"
+              className="absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-1.5 shadow-[var(--shadow-float)]"
+            >
+              <button
+                type="button"
+                onClick={() => setActiveTool('laser')}
+                aria-pressed={activeTool === 'laser'}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${activeTool === 'laser' ? 'bg-red-600 text-white' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'}`}
               >
+                <Radio className="h-3.5 w-3.5" />
+                Laser
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTool('pen')}
+                aria-pressed={activeTool === 'pen'}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${activeTool === 'pen' ? 'bg-[var(--accent-primary)] text-white' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'}`}
+              >
+                <PenTool className="h-3.5 w-3.5" />
+                Annotate
+              </button>
+              <button
+                type="button"
+                onClick={() => setSpotlightEnabled(!spotlightEnabled)}
+                aria-pressed={spotlightEnabled}
+                className={`rounded-full px-2.5 py-1 text-xs font-medium ${spotlightEnabled ? 'bg-amber-500 text-black' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'}`}
+              >
+                Spotlight
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleToggleScreenRecord()}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium ${recording ? 'bg-red-600 text-white' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'}`}
+              >
+                <Video className="h-3.5 w-3.5" />
+                {recording ? 'Stop Rec' : 'Record'}
+              </button>
+              <div className="h-4 w-px bg-[var(--border-subtle)]" />
+              <button
+                type="button"
+                onClick={() => setPresentationMode(false)}
+                className="rounded-full bg-[var(--bg-surface-elevated)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+              >
+                Exit Present
+              </button>
+            </div>
+          )}
+
+          {/* Floating Charcoal Ink Sub-Toolbar Pill */}
+          {!presentationMode && (activeTool === 'pen' || activeTool === 'highlighter') && (
+            <div
+              role="region"
+              aria-label="Ink tool properties"
+              className="pointer-events-auto absolute left-1/2 top-3 z-20 flex max-w-[96vw] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-float)] xl:flex-nowrap xl:rounded-full"
+            >
+              <div className="flex items-center gap-1" role="group" aria-label="Ink presets">
+                {(Object.keys(INK_PRESETS) as InkToolPreset[]).map((presetKey) => {
+                  const preset = INK_PRESETS[presetKey];
+                  const isSelected = inkPreset === presetKey;
+                  return (
+                    <button
+                      key={presetKey}
+                      type="button"
+                      onClick={() => setInkPreset(presetKey)}
+                      aria-pressed={isSelected}
+                      title={preset.label}
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
+                        isSelected
+                          ? 'bg-[var(--accent-primary)] text-white'
+                          : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+
+              <div className="flex items-center gap-1" role="group" aria-label="Stroke thickness">
+                {THICKNESS_DOTS.map((dot) => {
+                  const active = Math.abs(inkSize - dot.size) < 1.2;
+                  return (
+                    <button
+                      key={dot.label}
+                      type="button"
+                      onClick={() => setInkSize(dot.size)}
+                      aria-label={`${dot.label} stroke (${dot.size}px)`}
+                      aria-pressed={active}
+                      title={`${dot.label} (${dot.size}px)`}
+                      className={`flex h-7 w-7 items-center justify-center rounded-full ${
+                        active
+                          ? 'bg-[var(--bg-surface-hover)] ring-1 ring-[var(--accent-primary)]'
+                          : 'hover:bg-[var(--bg-surface-hover)]'
+                      }`}
+                    >
+                      <span
+                        className="rounded-full bg-[var(--text-primary)]"
+                        style={{
+                          width: Math.max(4, Math.min(14, dot.size + 2)),
+                          height: Math.max(4, Math.min(14, dot.size + 2)),
+                        }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+
+              <div className="flex items-center gap-1.5" role="group" aria-label="Ink colors">
+                {DEFAULT_INK_SWATCHES.map((swatch) => {
+                  const active = inkColor.toLowerCase() === swatch.color.toLowerCase();
+                  return (
+                    <button
+                      key={swatch.color}
+                      type="button"
+                      onClick={() => setInkColor(swatch.color)}
+                      aria-label={`Color ${swatch.name}`}
+                      aria-pressed={active}
+                      title={swatch.name}
+                      className={`h-6 w-6 rounded-full border transition-transform ${
+                        active
+                          ? 'scale-110 border-white ring-2 ring-[var(--accent-primary)]'
+                          : 'border-white/25 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: swatch.color }}
+                    />
+                  );
+                })}
+
+                <label
+                  title="Custom ink color"
+                  className="relative flex h-6 w-6 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[var(--border-strong)]"
+                  style={{
+                    background:
+                      'conic-gradient(from 0deg, #f59e0b, #c6f043, #38bdf8, #a855f7, #fb7185, #f59e0b)',
+                  }}
+                >
+                  <input
+                    type="color"
+                    aria-label="Custom ink color picker"
+                    value={inkColor}
+                    onChange={(e) => setInkColor(e.target.value)}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() => setStraightLineLock(!straightLineLock)}
+                  aria-pressed={straightLineLock}
+                  aria-label="Straight line constraint"
+                  title="Straight line constraint (or hold Shift while drawing)"
+                  className={`rounded-full px-2 py-1 text-[11px] font-medium ${
+                    straightLineLock
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
+                  }`}
+                >
+                  Line
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowStylePopover((p) => !p)}
+                  aria-expanded={showStylePopover}
+                  aria-label="Advanced ink settings"
+                  title="Width, opacity, smoothing, pressure & favorites"
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${
+                    showStylePopover
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Advanced Ink Settings Popover */}
+          {showStylePopover && (activeTool === 'pen' || activeTool === 'highlighter') && (
+            <div
+              role="dialog"
+              aria-label="Ink fine-tuning"
+              className="absolute left-1/2 top-16 z-30 w-72 -translate-x-1/2 space-y-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-float)]"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  Stroke Preview &amp; Settings
+                </span>
+                <button
+                  type="button"
+                  onClick={() => toggleFavoriteColor(inkColor)}
+                  aria-label={isFavorite ? 'Remove favorite color' : 'Save favorite color'}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
+                >
+                  <Star
+                    className={`h-3.5 w-3.5 ${isFavorite ? 'fill-amber-400 text-amber-400' : ''}`}
+                  />
+                  {isFavorite ? 'Favorited' : 'Favorite'}
+                </button>
+              </div>
+
+              <div className="flex h-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                <svg width="120" height="30" viewBox="0 0 120 30" aria-hidden="true">
+                  <path d={previewSvgPath} fill={inkColor} opacity={inkOpacity} />
+                </svg>
+              </div>
+
+              <label className="block space-y-1 text-xs">
+                <div className="flex justify-between text-[var(--text-secondary)]">
+                  <span>Width</span>
+                  <span>{inkSize.toFixed(1)} px</span>
+                </div>
                 <input
-                  type="color"
-                  aria-label="Custom ink color picker"
-                  value={inkColor}
-                  onChange={(e) => setInkColor(e.target.value)}
-                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  type="range"
+                  min={1}
+                  max={48}
+                  step={0.5}
+                  value={inkSize}
+                  onChange={(e) => setInkSize(Number(e.target.value))}
+                  className="w-full accent-[var(--accent-primary)]"
                 />
               </label>
 
-              <button
-                type="button"
-                onClick={() => setStraightLineLock(!straightLineLock)}
-                aria-pressed={straightLineLock}
-                aria-label="Straight line constraint"
-                title="Straight line constraint (or hold Shift while drawing)"
-                className={`rounded-full px-2 py-1 text-[11px] font-medium ${
-                  straightLineLock
-                    ? 'bg-[var(--accent-primary)] text-white'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
-                }`}
-              >
-                Line
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowStylePopover((p) => !p)}
-                aria-expanded={showStylePopover}
-                aria-label="Advanced ink settings"
-                title="Width, opacity, smoothing, pressure & favorites"
-                className={`inline-flex h-7 w-7 items-center justify-center rounded-full ${
-                  showStylePopover
-                    ? 'bg-[var(--accent-primary)] text-white'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
-                }`}
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Advanced Ink Settings Popover */}
-        {showStylePopover && (activeTool === 'pen' || activeTool === 'highlighter') && (
-          <div
-            role="dialog"
-            aria-label="Ink fine-tuning"
-            className="absolute left-1/2 top-16 z-30 w-72 -translate-x-1/2 space-y-3 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 shadow-[var(--shadow-float)]"
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-[var(--text-primary)]">
-                Stroke Preview &amp; Settings
-              </span>
-              <button
-                type="button"
-                onClick={() => toggleFavoriteColor(inkColor)}
-                aria-label={isFavorite ? 'Remove favorite color' : 'Save favorite color'}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
-              >
-                <Star
-                  className={`h-3.5 w-3.5 ${isFavorite ? 'fill-amber-400 text-amber-400' : ''}`}
+              <label className="block space-y-1 text-xs">
+                <div className="flex justify-between text-[var(--text-secondary)]">
+                  <span>Opacity</span>
+                  <span>{Math.round(inkOpacity * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={inkOpacity}
+                  onChange={(e) => setInkOpacity(Number(e.target.value))}
+                  className="w-full accent-[var(--accent-primary)]"
                 />
-                {isFavorite ? 'Favorited' : 'Favorite'}
-              </button>
-            </div>
+              </label>
 
-            <div className="flex h-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
-              <svg width="120" height="30" viewBox="0 0 120 30" aria-hidden="true">
-                <path d={previewSvgPath} fill={inkColor} opacity={inkOpacity} />
-              </svg>
-            </div>
+              <label className="block space-y-1 text-xs">
+                <div className="flex justify-between text-[var(--text-secondary)]">
+                  <span>Smoothing</span>
+                  <span>{Math.round(inkSmoothing * 100)}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={inkSmoothing}
+                  onChange={(e) => setInkSmoothing(Number(e.target.value))}
+                  className="w-full accent-[var(--accent-primary)]"
+                />
+              </label>
 
-            <label className="block space-y-1 text-xs">
-              <div className="flex justify-between text-[var(--text-secondary)]">
-                <span>Width</span>
-                <span>{inkSize.toFixed(1)} px</span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={48}
-                step={0.5}
-                value={inkSize}
-                onChange={(e) => setInkSize(Number(e.target.value))}
-                className="w-full accent-[var(--accent-primary)]"
-              />
-            </label>
+              <label className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                <span>Mouse velocity pressure</span>
+                <input
+                  type="checkbox"
+                  checked={simulatePressure}
+                  onChange={(e) => setSimulatePressure(e.target.checked)}
+                  className="accent-[var(--accent-primary)]"
+                />
+              </label>
 
-            <label className="block space-y-1 text-xs">
-              <div className="flex justify-between text-[var(--text-secondary)]">
-                <span>Opacity</span>
-                <span>{Math.round(inkOpacity * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0.1}
-                max={1}
-                step={0.05}
-                value={inkOpacity}
-                onChange={(e) => setInkOpacity(Number(e.target.value))}
-                className="w-full accent-[var(--accent-primary)]"
-              />
-            </label>
+              {favoriteColors.length > 0 && (
+                <div className="space-y-1">
+                  <span className="text-[11px] font-medium text-[var(--text-muted)]">Favorites</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {favoriteColors.map((c) => (
+                      <button
+                        key={`fav-${c}`}
+                        type="button"
+                        onClick={() => setInkColor(c)}
+                        aria-label={`Favorite color ${c}`}
+                        className="h-5 w-5 rounded-full border border-white/25"
+                        style={{ backgroundColor: c }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
 
-            <label className="block space-y-1 text-xs">
-              <div className="flex justify-between text-[var(--text-secondary)]">
-                <span>Smoothing</span>
-                <span>{Math.round(inkSmoothing * 100)}%</span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={inkSmoothing}
-                onChange={(e) => setInkSmoothing(Number(e.target.value))}
-                className="w-full accent-[var(--accent-primary)]"
-              />
-            </label>
-
-            <label className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
-              <span>Mouse velocity pressure</span>
-              <input
-                type="checkbox"
-                checked={simulatePressure}
-                onChange={(e) => setSimulatePressure(e.target.checked)}
-                className="accent-[var(--accent-primary)]"
-              />
-            </label>
-
-            {favoriteColors.length > 0 && (
               <div className="space-y-1">
-                <span className="text-[11px] font-medium text-[var(--text-muted)]">Favorites</span>
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Recent Colors
+                </span>
                 <div className="flex flex-wrap gap-1.5">
-                  {favoriteColors.map((c) => (
+                  {recentColors.map((c) => (
                     <button
-                      key={`fav-${c}`}
+                      key={`rec-${c}`}
                       type="button"
                       onClick={() => setInkColor(c)}
-                      aria-label={`Favorite color ${c}`}
+                      aria-label={`Recent color ${c}`}
                       className="h-5 w-5 rounded-full border border-white/25"
                       style={{ backgroundColor: c }}
                     />
                   ))}
                 </div>
               </div>
-            )}
+            </div>
+          )}
 
-            <div className="space-y-1">
-              <span className="text-[11px] font-medium text-[var(--text-muted)]">Recent Colors</span>
-              <div className="flex flex-wrap gap-1.5">
-                {recentColors.map((c) => (
+          {/* Eraser Sub-Toolbar */}
+          {!presentationMode && activeTool === 'eraser' && (
+            <div
+              role="region"
+              aria-label="Eraser controls"
+              className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-1.5 shadow-[var(--shadow-float)]"
+            >
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setEraserMode('partial')}
+                  aria-pressed={eraserMode === 'partial'}
+                  className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                    eraserMode === 'partial'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
+                  }`}
+                >
+                  Partial Erase
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEraserMode('whole')}
+                  aria-pressed={eraserMode === 'whole'}
+                  className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                    eraserMode === 'whole'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
+                  }`}
+                >
+                  Whole Stroke
+                </button>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                <span>Size</span>
+                <input
+                  type="range"
+                  aria-label="Eraser size"
+                  min={6}
+                  max={48}
+                  value={eraserRadius}
+                  onChange={(e) => setEraserRadius(Number(e.target.value))}
+                  className="w-24 accent-[var(--accent-primary)]"
+                />
+                <span className="w-8 text-right">{eraserRadius}px</span>
+              </label>
+            </div>
+          )}
+
+          {/* Selection Action Bar */}
+          {!presentationMode && selectedIds.length > 0 && (
+            <div
+              role="region"
+              aria-label="Selection actions"
+              className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-float)]"
+            >
+              <span className="px-1 text-xs font-medium text-[var(--text-secondary)]">
+                {selectedIds.length} selected
+              </span>
+              <div className="flex items-center gap-1">
+                {DEFAULT_INK_SWATCHES.slice(0, 4).map((sw) => (
                   <button
-                    key={`rec-${c}`}
+                    key={`recolor-${sw.color}`}
                     type="button"
-                    onClick={() => setInkColor(c)}
-                    aria-label={`Recent color ${c}`}
+                    onClick={() => recolorSelected(sw.color)}
+                    aria-label={`Recolor selection to ${sw.name}`}
                     className="h-5 w-5 rounded-full border border-white/25"
-                    style={{ backgroundColor: c }}
+                    style={{ backgroundColor: sw.color }}
                   />
                 ))}
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* Eraser Sub-Toolbar */}
-        {activeTool === 'eraser' && (
-          <div
-            role="region"
-            aria-label="Eraser controls"
-            className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-1.5 shadow-[var(--shadow-float)]"
-          >
-            <div className="flex items-center gap-1">
+              <div className="h-4 w-px bg-[var(--border-subtle)]" />
               <button
                 type="button"
-                onClick={() => setEraserMode('partial')}
-                aria-pressed={eraserMode === 'partial'}
-                className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                  eraserMode === 'partial'
-                    ? 'bg-[var(--accent-primary)] text-white'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
-                }`}
+                onClick={() => transformSelected(0.9, 0.9, 0)}
+                aria-label="Scale down selection"
+                className="rounded px-1.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
               >
-                Partial Erase
+                -10%
               </button>
               <button
                 type="button"
-                onClick={() => setEraserMode('whole')}
-                aria-pressed={eraserMode === 'whole'}
-                className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                  eraserMode === 'whole'
-                    ? 'bg-[var(--accent-primary)] text-white'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
-                }`}
+                onClick={() => transformSelected(1.1, 1.1, 0)}
+                aria-label="Scale up selection"
+                className="rounded px-1.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
               >
-                Whole Stroke
+                +10%
+              </button>
+              <button
+                type="button"
+                onClick={() => transformSelected(1, 1, -15)}
+                aria-label="Rotate left 15 degrees"
+                className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => transformSelected(1, 1, 15)}
+                aria-label="Rotate right 15 degrees"
+                className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={duplicateSelected}
+                aria-label="Duplicate selection"
+                title="Duplicate (Ctrl+D)"
+                className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleLockSelected}
+                aria-label={isSelectedLocked ? 'Unlock selection' : 'Lock selection'}
+                className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
+              >
+                {isSelectedLocked ? (
+                  <Lock className="h-3.5 w-3.5 text-amber-400" />
+                ) : (
+                  <Unlock className="h-3.5 w-3.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={deleteSelected}
+                aria-label="Delete selection"
+                title="Delete (Del)"
+                className="inline-flex h-7 w-7 items-center justify-center rounded text-red-400 hover:bg-red-500/15"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
               </button>
             </div>
-            <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
-              <span>Size</span>
-              <input
-                type="range"
-                aria-label="Eraser size"
-                min={6}
-                max={48}
-                value={eraserRadius}
-                onChange={(e) => setEraserRadius(Number(e.target.value))}
-                className="w-24 accent-[var(--accent-primary)]"
-              />
-              <span className="w-8 text-right">{eraserRadius}px</span>
-            </label>
-          </div>
-        )}
+          )}
 
-        {/* Selection Action Bar */}
-        {selectedIds.length > 0 && (
-          <div
-            role="region"
-            aria-label="Selection actions"
-            className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-float)]"
-          >
-            <span className="px-1 text-xs font-medium text-[var(--text-secondary)]">
-              {selectedIds.length} selected
-            </span>
-            <div className="flex items-center gap-1">
-              {DEFAULT_INK_SWATCHES.slice(0, 4).map((sw) => (
-                <button
-                  key={`recolor-${sw.color}`}
-                  type="button"
-                  onClick={() => recolorSelected(sw.color)}
-                  aria-label={`Recolor selection to ${sw.name}`}
-                  className="h-5 w-5 rounded-full border border-white/25"
-                  style={{ backgroundColor: sw.color }}
-                />
-              ))}
+          {saveError && (
+            <div
+              role="alert"
+              className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-red-500/40 bg-red-950/90 px-4 py-2 text-xs text-red-100 shadow-lg"
+            >
+              {saveError}
             </div>
-            <div className="h-4 w-px bg-[var(--border-subtle)]" />
-            <button
-              type="button"
-              onClick={() => transformSelected(0.9, 0.9, 0)}
-              aria-label="Scale down selection"
-              title="Scale down 10%"
-              className="rounded px-1.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
-            >
-              -10%
-            </button>
-            <button
-              type="button"
-              onClick={() => transformSelected(1.1, 1.1, 0)}
-              aria-label="Scale up selection"
-              title="Scale up 10%"
-              className="rounded px-1.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
-            >
-              +10%
-            </button>
-            <button
-              type="button"
-              onClick={() => transformSelected(1, 1, -15)}
-              aria-label="Rotate left 15 degrees"
-              title="Rotate -15°"
-              className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => transformSelected(1, 1, 15)}
-              aria-label="Rotate right 15 degrees"
-              title="Rotate +15°"
-              className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={duplicateSelected}
-              aria-label="Duplicate selection"
-              title="Duplicate (Ctrl+D)"
-              className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={toggleLockSelected}
-              aria-label={isSelectedLocked ? 'Unlock selection' : 'Lock selection'}
-              title={isSelectedLocked ? 'Unlock' : 'Lock'}
-              className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
-            >
-              {isSelectedLocked ? <Lock className="h-3.5 w-3.5 text-amber-400" /> : <Unlock className="h-3.5 w-3.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={deleteSelected}
-              aria-label="Delete selection"
-              title="Delete (Del)"
-              className="inline-flex h-7 w-7 items-center justify-center rounded text-red-400 hover:bg-red-500/15"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        )}
+          )}
 
-        {/* Save Error Banner */}
-        {saveError && (
-          <div
-            role="alert"
-            className="absolute bottom-14 left-1/2 z-30 -translate-x-1/2 rounded-lg border border-red-500/40 bg-red-950/90 px-4 py-2 text-xs text-red-100 shadow-lg"
-          >
-            {saveError}
-          </div>
-        )}
-
-        {/* Toast Feedback */}
-        {toastMessage && (
-          <div
-            role="status"
-            className="absolute bottom-14 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] shadow-lg"
-          >
-            <Sparkles className="h-3.5 w-3.5 text-[var(--ink-amber)]" aria-hidden="true" />
-            {toastMessage}
-          </div>
-        )}
+          {toastMessage && (
+            <div
+              role="status"
+              className="absolute bottom-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-1.5 text-xs text-[var(--text-primary)] shadow-lg"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[var(--ink-amber)]" aria-hidden="true" />
+              {toastMessage}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Bottom Viewport & Persistence Bar */}
-      <footer className="flex h-10 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-secondary)]">
-        <div className="flex items-center gap-3">
-          <span data-testid="element-count">{pageElements.length} strokes</span>
-          <span className="hidden items-center gap-1 sm:inline-flex" title="Browser storage persistence is requested automatically; export backups periodically.">
-            <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            {storagePersisted
-              ? 'Persistent local storage'
-              : 'Local IndexedDB (best-effort browser storage)'}
-          </span>
-        </div>
+      {/* Bottom Navigation, Page Switcher & Zoom Bar */}
+      {!presentationMode && (
+        <footer className="flex h-10 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-secondary)]">
+          <div className="flex items-center gap-3">
+            <span data-testid="element-count">{pageElements.length} strokes</span>
+            {pages.length > 1 && (
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={activePageIndex <= 0}
+                  onClick={() => {
+                    const prev = pages[activePageIndex - 1];
+                    if (prev) setActivePage(prev.id);
+                  }}
+                  aria-label="Previous page"
+                  className="rounded px-1.5 py-0.5 hover:bg-[var(--bg-surface-hover)] disabled:opacity-40"
+                >
+                  Prev
+                </button>
+                <span data-testid="page-indicator" className="font-mono text-[var(--text-primary)]">
+                  Page {activePageIndex + 1} / {pages.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={activePageIndex >= pages.length - 1}
+                  onClick={() => {
+                    const next = pages[activePageIndex + 1];
+                    if (next) setActivePage(next.id);
+                  }}
+                  aria-label="Next page"
+                  className="rounded px-1.5 py-0.5 hover:bg-[var(--bg-surface-hover)] disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            )}
+            <span
+              className="hidden items-center gap-1 md:inline-flex"
+              title="Browser storage persistence is requested automatically; export backups periodically."
+            >
+              <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+              {storagePersisted
+                ? 'Persistent local storage'
+                : 'Local IndexedDB (best-effort browser storage)'}
+            </span>
+          </div>
 
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setCamera({ ...camera, zoom: Math.max(0.1, camera.zoom / 1.2) })}
-            aria-label="Zoom out"
-            className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
-          >
-            <Minus className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            data-testid="zoom-readout"
-            onClick={() => setCamera({ x: 0, y: 0, zoom: 1 })}
-            title="Reset zoom to 100%"
-            className="min-w-[3.5rem] rounded px-1.5 py-1 text-center font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
-          >
-            {Math.round(camera.zoom * 100)}%
-          </button>
-          <button
-            type="button"
-            onClick={() => setCamera({ ...camera, zoom: Math.min(8, camera.zoom * 1.2) })}
-            aria-label="Zoom in"
-            className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleFitContent}
-            aria-label="Fit content to screen"
-            title="Fit content"
-            className="inline-flex h-7 items-center gap-1 rounded px-2 hover:bg-[var(--bg-surface-hover)]"
-          >
-            <Maximize2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Fit</span>
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setCamera({ ...camera, zoom: Math.max(0.1, camera.zoom / 1.2) })}
+              aria-label="Zoom out"
+              className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              data-testid="zoom-readout"
+              onClick={() => setCamera({ x: 0, y: 0, zoom: 1 })}
+              title="Reset zoom to 100%"
+              className="min-w-[3.5rem] rounded px-1.5 py-1 text-center font-mono text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
+            >
+              {Math.round(camera.zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => setCamera({ ...camera, zoom: Math.min(8, camera.zoom * 1.2) })}
+              aria-label="Zoom in"
+              className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleFitContent}
+              aria-label="Fit content to screen"
+              title="Fit content"
+              className="inline-flex h-7 items-center gap-1 rounded px-2 hover:bg-[var(--bg-surface-hover)]"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Fit</span>
+            </button>
+          </div>
+        </footer>
+      )}
+
+      {/* Export Dialog */}
+      {showExportModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Export notebook"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[var(--text-primary)]">Export File</h2>
+              <button
+                type="button"
+                onClick={() => setShowExportModal(false)}
+                aria-label="Close export modal"
+                className="rounded p-1 hover:bg-[var(--bg-surface-hover)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <label className="block space-y-1">
+                <span className="text-[var(--text-secondary)]">Format</span>
+                <select
+                  aria-label="Export format"
+                  value={exportFormat}
+                  onChange={(e) => setExportFormat(e.target.value as 'png' | 'svg' | 'pdf')}
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2.5 py-2 text-[var(--text-primary)]"
+                >
+                  <option value="pdf">Annotated PDF (preserves imported PDF pages)</option>
+                  <option value="png">PNG Raster Image (2x resolution)</option>
+                  <option value="svg">SVG Vector Graphics</option>
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="text-[var(--text-secondary)]">Scope</span>
+                <select
+                  aria-label="Export scope"
+                  value={exportScope}
+                  onChange={(e) => setExportScope(e.target.value as 'page' | 'all' | 'selection')}
+                  className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2.5 py-2 text-[var(--text-primary)]"
+                >
+                  <option value="all">All Pages</option>
+                  <option value="page">Current Page</option>
+                  {selectedElements.length > 0 && <option value="selection">Selected Elements</option>}
+                </select>
+              </label>
+
+              {exportFormat !== 'pdf' && (
+                <label className="block space-y-1">
+                  <span className="text-[var(--text-secondary)]">Background</span>
+                  <select
+                    aria-label="Export background"
+                    value={exportBg}
+                    onChange={(e) => setExportBg(e.target.value as 'solid' | 'transparent')}
+                    className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2.5 py-2 text-[var(--text-primary)]"
+                  >
+                    <option value="solid">Solid Page Background</option>
+                    <option value="transparent">Transparent Background</option>
+                  </select>
+                </label>
+              )}
+
+              {exportFormat === 'svg' && activePage?.pdfAssetId && (
+                <p className="rounded bg-amber-500/10 p-2 text-[11px] text-amber-300">
+                  Note: Pure SVG retains vector annotations; use Annotated PDF or PNG to include the
+                  imported PDF page background.
+                </p>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowExportModal(false)}
+                className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs hover:bg-[var(--bg-surface-hover)]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={exportBusy}
+                onClick={() => void handleRunExport()}
+                className="rounded-lg bg-[var(--accent-primary)] px-4 py-1.5 text-xs font-medium text-white hover:bg-[var(--accent-primary-hover)] disabled:opacity-50"
+              >
+                {exportBusy ? 'Exporting...' : `Download ${exportFormat.toUpperCase()}`}
+              </button>
+            </div>
+          </div>
         </div>
-      </footer>
+      )}
 
       {/* Keyboard Shortcuts Help Modal */}
       {showShortcutsModal && (
@@ -929,16 +1368,18 @@ export function EditorWorkspace() {
               <dd className="text-[var(--text-secondary)]">Highlighter</dd>
               <dt className="font-mono text-[var(--text-primary)]">E</dt>
               <dd className="text-[var(--text-secondary)]">Eraser (Partial / Whole)</dd>
-              <dt className="font-mono text-[var(--text-primary)]">V</dt>
-              <dd className="text-[var(--text-secondary)]">Select &amp; Move</dd>
+              <dt className="font-mono text-[var(--text-primary)]">V / L</dt>
+              <dd className="text-[var(--text-secondary)]">Select / Lasso Select</dd>
+              <dt className="font-mono text-[var(--text-primary)]">T / R / O</dt>
+              <dd className="text-[var(--text-secondary)]">Text / Rectangle / Ellipse</dd>
               <dt className="font-mono text-[var(--text-primary)]">H / Space (hold)</dt>
               <dd className="text-[var(--text-secondary)]">Pan canvas</dd>
               <dt className="font-mono text-[var(--text-primary)]">Shift (while drawing)</dt>
               <dd className="text-[var(--text-secondary)]">Straight line constraint</dd>
               <dt className="font-mono text-[var(--text-primary)]">Ctrl+Z / Ctrl+Y</dt>
               <dd className="text-[var(--text-secondary)]">Undo / Redo</dd>
-              <dt className="font-mono text-[var(--text-primary)]">Ctrl+D / Delete</dt>
-              <dd className="text-[var(--text-secondary)]">Duplicate / Delete selection</dd>
+              <dt className="font-mono text-[var(--text-primary)]">Ctrl+C / Ctrl+V / Ctrl+D</dt>
+              <dd className="text-[var(--text-secondary)]">Copy / Paste / Duplicate</dd>
             </dl>
           </div>
         </div>

@@ -15,7 +15,7 @@
 
 ## Project Status
 
-- **Current Stage**: **Phase 0 (Foundation)** completed; **V0.1 (Drawing MVP)** implemented and undergoing verification.
+- **Current Stage**: **Phase 0**, **V0.1 (Drawing MVP)** completed; **V0.2 (Notebook & PDF Annotation)** implemented and undergoing verification.
 
 ---
 

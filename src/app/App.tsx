@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
-import { BookOpen, Moon, PenTool, Sun } from 'lucide-react';
+import { Moon, PenTool, Sun } from 'lucide-react';
+import { Dashboard } from '@/features/notebooks/Dashboard';
 import { EditorWorkspace } from '@/features/canvas/EditorWorkspace';
 import { useThemeStore } from './themeStore';
 
@@ -73,7 +74,7 @@ function TopShellBar() {
             to="/editor/scratchpad"
             className="rounded-md px-2.5 py-1.5 font-medium text-white/90 hover:bg-white/15 hover:text-white"
           >
-            Drawing Canvas
+            Open Canvas
           </Link>
         </nav>
       </div>
@@ -100,86 +101,6 @@ function TopShellBar() {
   );
 }
 
-function DashboardRoute() {
-  return (
-    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-6">
-      <section className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-2xl font-semibold text-[var(--text-primary)]">
-              Local Workspace
-            </h1>
-            <p className="text-sm text-[var(--text-secondary)]">
-              Handwritten digital notebook, infinite engineering whiteboard, deterministic
-              diagram-as-code, and Markdown technical docs — stored locally in your browser.
-            </p>
-          </div>
-          <Link
-            to="/editor/scratchpad"
-            className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent-primary)] px-4 py-2 text-sm font-medium text-white hover:bg-[var(--accent-primary-hover)]"
-          >
-            <BookOpen className="h-4 w-4" aria-hidden="true" />
-            Open Canvas
-          </Link>
-        </div>
-      </section>
-
-      <section
-        aria-label="Theme ink palette preview"
-        className="grid gap-4 sm:grid-cols-3"
-      >
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
-          <div className="flex items-center gap-2">
-            <span
-              className="h-3.5 w-3.5 rounded-full"
-              style={{ backgroundColor: 'var(--ink-amber)' }}
-            />
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Charcoal &amp; Amber Ink
-            </h2>
-          </div>
-          <p className="mt-2 text-xs text-[var(--text-secondary)]">
-            High-contrast charcoal writing surface paired with amber, lime, and warm cream vector
-            ink presets.
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
-          <div className="flex items-center gap-2">
-            <span
-              className="h-3.5 w-3.5 rounded-full"
-              style={{ backgroundColor: 'var(--ink-lime)' }}
-            />
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              100% Local &amp; Non-AI
-            </h2>
-          </div>
-          <p className="mt-2 text-xs text-[var(--text-secondary)]">
-            No accounts, no AI services, and no network required after installation. All data is
-            stored as editable structured records.
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
-          <div className="flex items-center gap-2">
-            <span
-              className="h-3.5 w-3.5 rounded-full"
-              style={{ backgroundColor: 'var(--accent-primary)' }}
-            />
-            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-              Phase 0 Foundation Ready
-            </h2>
-          </div>
-          <p className="mt-2 text-xs text-[var(--text-secondary)]">
-            Canonical schema, IndexedDB database, strict TypeScript build, and automated test
-            suites are active.
-          </p>
-        </div>
-      </section>
-    </main>
-  );
-}
-
 export function App() {
   return (
     <AppErrorBoundary>
@@ -190,7 +111,7 @@ export function App() {
             element={
               <div className="flex h-full flex-col bg-[var(--bg-app)] text-[var(--text-primary)]">
                 <TopShellBar />
-                <DashboardRoute />
+                <Dashboard />
               </div>
             }
           />

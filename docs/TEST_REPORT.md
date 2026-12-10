@@ -43,3 +43,16 @@
 - **Known Limitations / Manual Hardware Pending**:
   - Real active stylus pressure/palm rejection requires manual physical hardware testing (Windows Ink / Surface / iPad / Wacom); simulated Playwright pointer events verify event plumbing only.
 - **Verdict**: **PASS** — Proceeding to V0.2 (Notebook & PDF Annotation).
+
+---
+
+## V0.2 — Notebook & PDF Annotation Gate — 2026-12-10 — PASS
+
+- **Commands Executed & Real Results**:
+  - `npm run lint`: **PASS** (0 errors)
+  - `npm run typecheck`: **PASS** (0 errors)
+  - `npm test`: **PASS** — 6 test files, 19/19 tests passed (`model`, `geometry`, `lasso-export` including `pdf-lib` annotated PDF round-trip, `db`, `autosave`, `workspace` CRUD/search/SHA-256 asset dedup)
+  - `npm run build`: **PASS** (8.00s, local bundled `pdf.worker.min.mjs`)
+  - `npm run test:e2e`: **PASS** — 3/3 Chromium E2E tests passed (`phase0-smoke`, `v01-drawing-mvp`, `v02-notebook-pdf`: imported real 2-page PDF, annotated both pages, reloaded browser, verified both PDF pages and editable annotations restored with 0 errors)
+- **Visual Verification**: Inspected `docs/screenshots/v02-notebook-pdf.png` — single-row floating ink pill, collapsible Pages (3) panel with drag handles & page settings, clean PDF background + Lime ink overlay.
+- **Verdict**: **PASS** — Proceeding to V0.3 (Engineering Canvas).

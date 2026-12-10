@@ -1,18 +1,121 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Konva from 'konva';
-import { Circle, Layer, Line, Path, Rect, Stage } from 'react-konva';
+import {
+  Arrow,
+  Circle,
+  Ellipse,
+  Image as KonvaImage,
+  Layer,
+  Line,
+  Path,
+  Rect,
+  Stage,
+  Text as KonvaText,
+} from 'react-konva';
 import {
   INK_PRESETS,
   applyStraightLineConstraint,
   clampDpr,
+  getElementBBox,
   getStrokeSvgPath,
+  hitTestBoxElement,
   hitTestStroke,
   screenToWorld,
+  worldToScreen,
   zoomToPoint,
 } from '@/core/geometry';
-import type { CanvasElement, Point2D, StrokeElement, StrokePoint } from '@/core/model';
+import type {
+  CanvasElement,
+  ImageElement,
+  Page,
+  Point2D,
+  ShapeElement,
+  StrokeElement,
+  StrokePoint,
+  TextElement,
+} from '@/core/model';
 import { useThemeStore } from '@/app/themeStore';
+import { getAssetBlob } from '@/storage/local/assetRepository';
+import { renderPdfPageToDataUrl } from '@/features/notebooks/pdfService';
 import { useCanvasStore } from './canvasStore';
+
+function useHtmlImage(src: string | null): HTMLImageElement | null {
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    if (!src) {
+      setImage(null);
+      return;
+    }
+    let cancelled = false;
+    const img = new window.Image();
+    img.onload = () => {
+      if (!cancelled) setImage(img);
+    };
+    img.src = src;
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+  return image;
+}
+
+const AssetImageNode = React.memo(function AssetImageNode({
+  el,
+  selected,
+  dragOffset,
+}: {
+  el: ImageElement;
+  selected: boolean;
+  dragOffset: Point2D | null;
+}) {
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+    void getAssetBlob(el.assetId).then((blob) => {
+      if (!active || !blob) return;
+      createdUrl = URL.createObjectURL(blob);
+      setObjectUrl(createdUrl);
+    });
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [el.assetId]);
+
+  const img = useHtmlImage(objectUrl);
+  const dx = selected && dragOffset ? dragOffset.x : 0;
+  const dy = selected && dragOffset ? dragOffset.y : 0;
+
+  return (
+    <>
+      {img && (
+        <KonvaImage
+          image={img}
+          x={el.transform.x + dx}
+          y={el.transform.y + dy}
+          width={el.transform.width}
+          height={el.transform.height}
+          opacity={el.style.opacity}
+          listening={false}
+        />
+      )}
+      {selected && (
+        <Rect
+          x={el.transform.x + dx - 3}
+          y={el.transform.y + dy - 3}
+          width={el.transform.width + 6}
+          height={el.transform.height + 6}
+          stroke="#3b82f6"
+          strokeWidth={1.5}
+          dash={[5, 4]}
+          listening={false}
+        />
+      )}
+    </>
+  );
+});
 
 const CommittedStrokeNode = React.memo(function CommittedStrokeNode({
   stroke,
@@ -59,6 +162,212 @@ const CommittedStrokeNode = React.memo(function CommittedStrokeNode({
   );
 });
 
+const TextElementNode = React.memo(function TextElementNode({
+  el,
+  selected,
+  hiddenForEdit,
+  dragOffset,
+}: {
+  el: TextElement;
+  selected: boolean;
+  hiddenForEdit: boolean;
+  dragOffset: Point2D | null;
+}) {
+  if (hiddenForEdit) return null;
+  const dx = selected && dragOffset ? dragOffset.x : 0;
+  const dy = selected && dragOffset ? dragOffset.y : 0;
+
+  return (
+    <>
+      <KonvaText
+        x={el.transform.x + dx}
+        y={el.transform.y + dy}
+        width={el.transform.width}
+        text={el.content}
+        fontFamily={el.fontFamily}
+        fontSize={el.fontSize}
+        fontStyle={el.fontWeight >= 600 ? 'bold' : 'normal'}
+        lineHeight={el.lineHeight}
+        align={el.align}
+        fill={el.style.strokeColor}
+        opacity={el.style.opacity}
+        listening={false}
+      />
+      {selected && (
+        <Rect
+          x={el.transform.x + dx - 4}
+          y={el.transform.y + dy - 4}
+          width={Math.max(40, el.transform.width + 8)}
+          height={Math.max(28, el.transform.height + 8)}
+          stroke={el.locked ? '#f59e0b' : '#3b82f6'}
+          strokeWidth={1.5}
+          dash={[5, 4]}
+          cornerRadius={4}
+          listening={false}
+        />
+      )}
+    </>
+  );
+});
+
+const ShapeElementNode = React.memo(function ShapeElementNode({
+  el,
+  selected,
+  dragOffset,
+}: {
+  el: ShapeElement;
+  selected: boolean;
+  dragOffset: Point2D | null;
+}) {
+  const dx = selected && dragOffset ? dragOffset.x : 0;
+  const dy = selected && dragOffset ? dragOffset.y : 0;
+  const x = el.transform.x + dx;
+  const y = el.transform.y + dy;
+  const { width, height } = el.transform;
+
+  return (
+    <>
+      {el.shapeKind === 'ellipse' ? (
+        <Ellipse
+          x={x + width / 2}
+          y={y + height / 2}
+          radiusX={width / 2}
+          radiusY={height / 2}
+          fill={el.style.fillColor}
+          stroke={el.style.strokeColor}
+          strokeWidth={el.style.strokeWidth}
+          opacity={el.style.opacity}
+          listening={false}
+        />
+      ) : el.shapeKind === 'arrow' ? (
+        <Arrow
+          points={[x, y + height / 2, x + width, y + height / 2]}
+          stroke={el.style.strokeColor}
+          fill={el.style.strokeColor}
+          strokeWidth={Math.max(2, el.style.strokeWidth)}
+          pointerLength={10}
+          pointerWidth={10}
+          opacity={el.style.opacity}
+          listening={false}
+        />
+      ) : (
+        <Rect
+          x={x}
+          y={y}
+          width={width}
+          height={height}
+          fill={el.style.fillColor}
+          stroke={el.style.strokeColor}
+          strokeWidth={el.style.strokeWidth}
+          cornerRadius={el.style.cornerRadius ?? 4}
+          opacity={el.style.opacity}
+          listening={false}
+        />
+      )}
+      {selected && (
+        <Rect
+          x={x - 4}
+          y={y - 4}
+          width={width + 8}
+          height={height + 8}
+          stroke={el.locked ? '#f59e0b' : '#3b82f6'}
+          strokeWidth={1.5}
+          dash={[5, 4]}
+          listening={false}
+        />
+      )}
+    </>
+  );
+});
+
+function PaperBackgroundLayer({
+  page,
+  pdfDataUrl,
+}: {
+  page: Page;
+  pdfDataUrl: string | null;
+}) {
+  const pdfImg = useHtmlImage(pdfDataUrl);
+  const isDark = page.backgroundColor === '#1b1c1e';
+  const lineColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.12)';
+  const accentMargin = isDark ? 'rgba(245,158,11,0.35)' : 'rgba(239,68,68,0.35)';
+
+  const patternElements = useMemo(() => {
+    if (page.pdfAssetId) return null;
+    const spacing = 32;
+    const nodes: React.ReactNode[] = [];
+    if (page.template === 'ruled') {
+      for (let y = 72; y < page.height - 24; y += spacing) {
+        nodes.push(
+          <Line key={`r-${y}`} points={[0, y, page.width, y]} stroke={lineColor} strokeWidth={1} />,
+        );
+      }
+      nodes.push(
+        <Line key="margin" points={[88, 0, 88, page.height]} stroke={accentMargin} strokeWidth={1.2} />,
+      );
+    } else if (page.template === 'grid') {
+      for (let x = spacing; x < page.width; x += spacing) {
+        nodes.push(
+          <Line key={`gx-${x}`} points={[x, 0, x, page.height]} stroke={lineColor} strokeWidth={1} />,
+        );
+      }
+      for (let y = spacing; y < page.height; y += spacing) {
+        nodes.push(
+          <Line key={`gy-${y}`} points={[0, y, page.width, y]} stroke={lineColor} strokeWidth={1} />,
+        );
+      }
+    } else if (page.template === 'dotted') {
+      for (let x = spacing; x < page.width; x += spacing) {
+        for (let y = spacing; y < page.height; y += spacing) {
+          nodes.push(<Circle key={`d-${x}-${y}`} x={x} y={y} radius={1.2} fill={lineColor} />);
+        }
+      }
+    } else if (page.template === 'cornell') {
+      const cueX = Math.round(page.width * 0.28);
+      const headerY = 96;
+      const summaryY = Math.round(page.height * 0.82);
+      nodes.push(
+        <Line key="c-head" points={[0, headerY, page.width, headerY]} stroke={accentMargin} strokeWidth={1.5} />,
+        <Line key="c-cue" points={[cueX, headerY, cueX, summaryY]} stroke={accentMargin} strokeWidth={1.5} />,
+        <Line key="c-sum" points={[0, summaryY, page.width, summaryY]} stroke={accentMargin} strokeWidth={1.5} />,
+      );
+      for (let y = headerY + spacing; y < summaryY; y += spacing) {
+        nodes.push(
+          <Line key={`cl-${y}`} points={[cueX, y, page.width, y]} stroke={lineColor} strokeWidth={1} />,
+        );
+      }
+    }
+    return nodes;
+  }, [accentMargin, lineColor, page.height, page.pdfAssetId, page.template, page.width]);
+
+  return (
+    <>
+      <Rect
+        x={0}
+        y={0}
+        width={page.width}
+        height={page.height}
+        fill={page.backgroundColor}
+        shadowColor="rgba(0,0,0,0.4)"
+        shadowBlur={18}
+        shadowOffsetY={4}
+        listening={false}
+      />
+      {pdfImg && (
+        <KonvaImage
+          image={pdfImg}
+          x={0}
+          y={0}
+          width={page.width}
+          height={page.height}
+          listening={false}
+        />
+      )}
+      {patternElements}
+    </>
+  );
+}
+
 export function InkCanvas() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const liveStrokePathRef = useRef<Konva.Path | null>(null);
@@ -69,9 +378,14 @@ export function InkCanvas() {
   const [shiftPressed, setShiftPressed] = useState(false);
   const [eraserCursor, setEraserCursor] = useState<Point2D | null>(null);
   const [dragOffset, setDragOffset] = useState<Point2D | null>(null);
-  const [lastPointerType, setLastPointerType] = useState<string>('mouse');
+  const [lassoPreview, setLassoPreview] = useState<Point2D[]>([]);
+  const [shapeDraft, setShapeDraft] = useState<{ start: Point2D; end: Point2D } | null>(null);
+  const [laserTrail, setLaserTrail] = useState<Point2D[]>([]);
+  const [spotlightPos, setSpotlightPos] = useState<Point2D | null>(null);
+  const [pdfDataUrl, setPdfDataUrl] = useState<string | null>(null);
 
   const theme = useThemeStore((s) => s.theme);
+  const pages = useCanvasStore((s) => s.pages);
   const activePageId = useCanvasStore((s) => s.activePageId);
   const elements = useCanvasStore((s) => s.elements);
   const selectedIds = useCanvasStore((s) => s.selectedIds);
@@ -86,20 +400,58 @@ export function InkCanvas() {
   const eraserRadius = useCanvasStore((s) => s.eraserRadius);
   const fingerDrawingEnabled = useCanvasStore((s) => s.fingerDrawingEnabled);
   const showGrid = useCanvasStore((s) => s.showGrid);
+  const spotlightEnabled = useCanvasStore((s) => s.spotlightEnabled);
+  const editingTextId = useCanvasStore((s) => s.editingTextId);
   const camera = useCanvasStore((s) => s.camera);
 
   const setCamera = useCanvasStore((s) => s.setCamera);
   const setSelectedIds = useCanvasStore((s) => s.setSelectedIds);
+  const setEditingTextId = useCanvasStore((s) => s.setEditingTextId);
   const commitStroke = useCanvasStore((s) => s.commitStroke);
+  const addTextAt = useCanvasStore((s) => s.addTextAt);
+  const updateTextContent = useCanvasStore((s) => s.updateTextContent);
+  const addBasicShape = useCanvasStore((s) => s.addBasicShape);
+  const selectByLasso = useCanvasStore((s) => s.selectByLasso);
   const applyErasePath = useCanvasStore((s) => s.applyErasePath);
   const moveSelected = useCanvasStore((s) => s.moveSelected);
 
-  // Refs for zero-rerender 60 Hz pointer tracking
+  const activePage = useMemo(
+    () => pages.find((p) => p.id === activePageId) ?? null,
+    [pages, activePageId],
+  );
+
+  // Hydrate PDF.js background for PDF-backed pages
+  useEffect(() => {
+    if (!activePage?.pdfAssetId || typeof activePage.pdfPageIndex !== 'number') {
+      setPdfDataUrl(null);
+      return;
+    }
+    let cancelled = false;
+    void renderPdfPageToDataUrl(activePage.pdfAssetId, activePage.pdfPageIndex, 1.5).then(
+      (url) => {
+        if (!cancelled) setPdfDataUrl(url);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [activePage?.pdfAssetId, activePage?.pdfPageIndex]);
+
+  // Fade laser trail automatically (never persisted!)
+  useEffect(() => {
+    if (laserTrail.length === 0) return;
+    const t = setTimeout(() => {
+      setLaserTrail((prev) => prev.slice(Math.max(1, Math.floor(prev.length / 2))));
+    }, 180);
+    return () => clearTimeout(t);
+  }, [laserTrail]);
+
   const activePointersRef = useRef<Map<number, { x: number; y: number; type: string }>>(new Map());
   const activeDrawPointerIdRef = useRef<number | null>(null);
   const drawPointsRef = useRef<StrokePoint[]>([]);
   const drawUsedRealPressureRef = useRef(false);
   const erasePathRef = useRef<Point2D[]>([]);
+  const lassoRef = useRef<Point2D[]>([]);
   const panStartRef = useRef<{ screen: Point2D; camera: { x: number; y: number } } | null>(null);
   const pinchStartRef = useRef<{
     dist: number;
@@ -111,8 +463,19 @@ export function InkCanvas() {
   const rafIdRef = useRef<number | null>(null);
 
   const visibleElements = useMemo(
-    () => elements.filter((el) => el.pageId === activePageId && el.visible),
+    () =>
+      elements
+        .filter((el) => el.pageId === activePageId && el.visible)
+        .sort((a, b) => a.zIndex - b.zIndex),
     [elements, activePageId],
+  );
+
+  const editingTextEl = useMemo(
+    () =>
+      (visibleElements.find((el) => el.id === editingTextId && el.type === 'text') as
+        | TextElement
+        | undefined) ?? null,
+    [visibleElements, editingTextId],
   );
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -121,7 +484,6 @@ export function InkCanvas() {
     [],
   );
 
-  // Observe container resize
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -137,7 +499,6 @@ export function InkCanvas() {
     return () => ro.disconnect();
   }, []);
 
-  // Track Spacebar pan & Shift straight-line modifier
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -194,7 +555,16 @@ export function InkCanvas() {
       node.opacity(inkOpacity);
       liveLayerRef.current?.batchDraw();
     });
-  }, [inkColor, inkOpacity, inkPreset, inkSize, inkSmoothing, shiftPressed, simulatePressure, straightLineLock]);
+  }, [
+    inkColor,
+    inkOpacity,
+    inkPreset,
+    inkSize,
+    inkSmoothing,
+    shiftPressed,
+    simulatePressure,
+    straightLineLock,
+  ]);
 
   const getLocalScreenPoint = (clientX: number, clientY: number): Point2D => {
     const rect = containerRef.current?.getBoundingClientRect();
@@ -202,34 +572,46 @@ export function InkCanvas() {
     return { x: clientX - rect.left, y: clientY - rect.top };
   };
 
+  const hitTestTopElement = (worldPt: Point2D): CanvasElement | null => {
+    for (let i = visibleElements.length - 1; i >= 0; i--) {
+      const el = visibleElements[i]!;
+      if (el.type === 'stroke') {
+        if (hitTestStroke(el, worldPt, 10 / camera.zoom)) return el;
+      } else if (hitTestBoxElement(el, worldPt, 6 / camera.zoom)) {
+        return el;
+      }
+    }
+    return null;
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).tagName === 'TEXTAREA') return;
     const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
     activePointersRef.current.set(e.pointerId, {
       x: screenPt.x,
       y: screenPt.y,
       type: e.pointerType,
     });
-    setLastPointerType(e.pointerType || 'mouse');
 
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore synthetic PointerEvents without active capture support
+      // Synthetic pointer events
     }
 
     if (e.pointerType === 'pen') {
       lastPenTimeRef.current = Date.now();
     }
 
-    // Two-finger touch pan & pinch-zoom
     const touchPointers = Array.from(activePointersRef.current.values()).filter(
       (p) => p.type === 'touch',
     );
     if (touchPointers.length === 2) {
-      // Cancel any uncommitted touch stroke immediately
       activeDrawPointerIdRef.current = null;
       drawPointsRef.current = [];
       erasePathRef.current = [];
+      lassoRef.current = [];
+      setLassoPreview([]);
       clearTransientPreview();
 
       const p1 = touchPointers[0]!;
@@ -242,8 +624,6 @@ export function InkCanvas() {
       return;
     }
 
-    // Best-effort palm rejection: ignore touch when pen is active or within 350ms cooldown,
-    // or when user turned off Finger Drawing for ink/eraser tools.
     if (e.pointerType === 'touch') {
       const penActive =
         Array.from(activePointersRef.current.values()).some((p) => p.type === 'pen') ||
@@ -253,13 +633,11 @@ export function InkCanvas() {
         !fingerDrawingEnabled &&
         (activeTool === 'pen' || activeTool === 'highlighter' || activeTool === 'eraser')
       ) {
-        // Fallback to single-finger pan when finger drawing is disabled
         panStartRef.current = { screen: screenPt, camera: { x: camera.x, y: camera.y } };
         return;
       }
     }
 
-    // Middle mouse button, Spacebar, or Hand tool -> Pan
     if (e.button === 1 || spacePressed || activeTool === 'hand') {
       panStartRef.current = { screen: screenPt, camera: { x: camera.x, y: camera.y } };
       return;
@@ -269,10 +647,37 @@ export function InkCanvas() {
 
     const worldPt = screenToWorld(screenPt, camera);
 
+    if (activeTool === 'laser') {
+      activeDrawPointerIdRef.current = e.pointerId;
+      setLaserTrail([worldPt]);
+      return;
+    }
+
+    if (activeTool === 'text') {
+      addTextAt(worldPt.x, worldPt.y, '');
+      return;
+    }
+
+    if (activeTool === 'rect' || activeTool === 'ellipse' || activeTool === 'arrow') {
+      activeDrawPointerIdRef.current = e.pointerId;
+      setShapeDraft({ start: worldPt, end: worldPt });
+      return;
+    }
+
+    if (activeTool === 'lasso') {
+      activeDrawPointerIdRef.current = e.pointerId;
+      lassoRef.current = [worldPt];
+      setLassoPreview([worldPt]);
+      return;
+    }
+
     if (activeTool === 'pen' || activeTool === 'highlighter') {
       activeDrawPointerIdRef.current = e.pointerId;
       const hasRealPressure =
-        e.pointerType === 'pen' && Number.isFinite(e.pressure) && e.pressure > 0 && e.pressure !== 0.5;
+        e.pointerType === 'pen' &&
+        Number.isFinite(e.pressure) &&
+        e.pressure > 0 &&
+        e.pressure !== 0.5;
       drawUsedRealPressureRef.current = hasRealPressure;
       const pressure = hasRealPressure ? e.pressure : 0.5;
       drawPointsRef.current = [[worldPt.x, worldPt.y, pressure, e.timeStamp]];
@@ -288,20 +693,15 @@ export function InkCanvas() {
     }
 
     if (activeTool === 'select') {
-      // Hit-test topmost stroke
-      let hit: CanvasElement | null = null;
-      for (let i = visibleElements.length - 1; i >= 0; i--) {
-        const el = visibleElements[i]!;
-        if (el.type === 'stroke' && hitTestStroke(el, worldPt, 10 / camera.zoom)) {
-          hit = el;
-          break;
-        }
-      }
-
+      const hit = hitTestTopElement(worldPt);
       if (hit) {
+        if (e.detail >= 2 && hit.type === 'text' && !hit.locked) {
+          setEditingTextId(hit.id);
+          return;
+        }
         if (e.shiftKey) {
           const next = selectedSet.has(hit.id)
-            ? selectedIds.filter((id) => id !== hit!.id)
+            ? selectedIds.filter((id) => id !== hit.id)
             : [...selectedIds, hit.id];
           setSelectedIds(next);
         } else if (!selectedSet.has(hit.id)) {
@@ -313,12 +713,17 @@ export function InkCanvas() {
         }
       } else {
         setSelectedIds([]);
+        setEditingTextId(null);
       }
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
+    if (spotlightEnabled) {
+      setSpotlightPos(screenPt);
+    }
+
     if (activePointersRef.current.has(e.pointerId)) {
       activePointersRef.current.set(e.pointerId, {
         x: screenPt.x,
@@ -327,7 +732,6 @@ export function InkCanvas() {
       });
     }
 
-    // Two-finger pinch zoom & pan
     if (pinchStartRef.current) {
       const touchPointers = Array.from(activePointersRef.current.values()).filter(
         (p) => p.type === 'touch',
@@ -361,8 +765,29 @@ export function InkCanvas() {
       return;
     }
 
+    const worldPt = screenToWorld(screenPt, camera);
+
+    if (activeTool === 'laser' && activeDrawPointerIdRef.current === e.pointerId) {
+      setLaserTrail((prev) => [...prev.slice(-28), worldPt]);
+      return;
+    }
+
+    if (
+      (activeTool === 'rect' || activeTool === 'ellipse' || activeTool === 'arrow') &&
+      activeDrawPointerIdRef.current === e.pointerId &&
+      shapeDraft
+    ) {
+      setShapeDraft({ ...shapeDraft, end: worldPt });
+      return;
+    }
+
+    if (activeTool === 'lasso' && activeDrawPointerIdRef.current === e.pointerId) {
+      lassoRef.current.push(worldPt);
+      setLassoPreview([...lassoRef.current]);
+      return;
+    }
+
     if (activeTool === 'eraser') {
-      const worldPt = screenToWorld(screenPt, camera);
       setEraserCursor(worldPt);
       if (activeDrawPointerIdRef.current === e.pointerId) {
         erasePathRef.current.push(worldPt);
@@ -370,7 +795,10 @@ export function InkCanvas() {
       return;
     }
 
-    if (activeDrawPointerIdRef.current === e.pointerId && (activeTool === 'pen' || activeTool === 'highlighter')) {
+    if (
+      activeDrawPointerIdRef.current === e.pointerId &&
+      (activeTool === 'pen' || activeTool === 'highlighter')
+    ) {
       const nativeEvent = e.nativeEvent as PointerEvent;
       const coalesced =
         typeof nativeEvent.getCoalescedEvents === 'function'
@@ -392,7 +820,6 @@ export function InkCanvas() {
     }
 
     if (activeTool === 'select' && dragSelectStartRef.current) {
-      const worldPt = screenToWorld(screenPt, camera);
       setDragOffset({
         x: worldPt.x - dragSelectStartRef.current.x,
         y: worldPt.y - dragSelectStartRef.current.y,
@@ -403,12 +830,8 @@ export function InkCanvas() {
   const finishPointerInteraction = (pointerId: number, cancelled: boolean) => {
     activePointersRef.current.delete(pointerId);
 
-    if (activePointersRef.current.size < 2) {
-      pinchStartRef.current = null;
-    }
-    if (panStartRef.current && activePointersRef.current.size === 0) {
-      panStartRef.current = null;
-    }
+    if (activePointersRef.current.size < 2) pinchStartRef.current = null;
+    if (panStartRef.current && activePointersRef.current.size === 0) panStartRef.current = null;
 
     if (activeDrawPointerIdRef.current === pointerId) {
       activeDrawPointerIdRef.current = null;
@@ -426,8 +849,30 @@ export function InkCanvas() {
       } else if (activeTool === 'eraser') {
         const path = erasePathRef.current;
         erasePathRef.current = [];
-        if (!cancelled && path.length > 0) {
-          applyErasePath(path);
+        if (!cancelled && path.length > 0) applyErasePath(path);
+      } else if (activeTool === 'lasso') {
+        const poly = lassoRef.current;
+        lassoRef.current = [];
+        setLassoPreview([]);
+        if (!cancelled && poly.length >= 3) selectByLasso(poly);
+      } else if (
+        (activeTool === 'rect' || activeTool === 'ellipse' || activeTool === 'arrow') &&
+        shapeDraft
+      ) {
+        const draft = shapeDraft;
+        setShapeDraft(null);
+        if (!cancelled) {
+          const x = Math.min(draft.start.x, draft.end.x);
+          const y = Math.min(draft.start.y, draft.end.y);
+          const w = Math.max(80, Math.abs(draft.end.x - draft.start.x));
+          const h = Math.max(48, Math.abs(draft.end.y - draft.start.y));
+          addBasicShape(
+            activeTool === 'rect' ? 'rounded-rect' : activeTool,
+            x,
+            y,
+            w,
+            h,
+          );
         }
       }
     }
@@ -445,15 +890,12 @@ export function InkCanvas() {
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     e.preventDefault();
     const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
-    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 0) {
-      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-      setCamera(zoomToPoint(camera, screenPt, camera.zoom * factor));
-    }
+    const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+    setCamera(zoomToPoint(camera, screenPt, camera.zoom * factor));
   };
 
-  // Compute grid lines only within visible world viewport
   const gridLines = useMemo(() => {
-    if (!showGrid) return [];
+    if (!showGrid || activePage?.kind === 'fixed') return [];
     const spacing = 32;
     const topLeft = screenToWorld({ x: 0, y: 0 }, camera);
     const bottomRight = screenToWorld({ x: stageSize.width, y: stageSize.height }, camera);
@@ -463,44 +905,62 @@ export function InkCanvas() {
     const endY = Math.ceil(bottomRight.y / spacing) * spacing;
 
     const lines: number[][] = [];
-    const maxLines = 160;
     let count = 0;
-    for (let x = startX; x <= endX && count < maxLines; x += spacing, count++) {
+    for (let x = startX; x <= endX && count < 140; x += spacing, count++) {
       lines.push([x, startY, x, endY]);
     }
-    for (let y = startY; y <= endY && count < maxLines * 2; y += spacing, count++) {
+    for (let y = startY; y <= endY && count < 280; y += spacing, count++) {
       lines.push([startX, y, endX, y]);
     }
     return lines;
-  }, [camera, showGrid, stageSize.height, stageSize.width]);
+  }, [activePage?.kind, camera, showGrid, stageSize.height, stageSize.width]);
+
+  const outerBg =
+    activePage?.kind === 'fixed'
+      ? theme === 'dark'
+        ? '#121316'
+        : '#e2e8f0'
+      : theme === 'dark'
+        ? '#1b1c1e'
+        : '#ffffff';
+
+  const gridColor = theme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.08)';
 
   const cursorClass =
     spacePressed || activeTool === 'hand'
       ? 'cursor-grab active:cursor-grabbing'
       : activeTool === 'eraser'
         ? 'cursor-none'
-        : activeTool === 'select'
-          ? 'cursor-default'
-          : 'cursor-crosshair';
+        : activeTool === 'text'
+          ? 'cursor-text'
+          : activeTool === 'select'
+            ? 'cursor-default'
+            : 'cursor-crosshair';
 
-  const bgColor = theme === 'dark' ? '#1b1c1e' : '#ffffff';
-  const gridColor = theme === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.08)';
+  const textEditorScreenPos = editingTextEl
+    ? worldToScreen({ x: editingTextEl.transform.x, y: editingTextEl.transform.y }, camera)
+    : null;
+
+  // Suppress unused import warning check
+  void getElementBBox;
 
   return (
     <div
       ref={containerRef}
       data-testid="ink-canvas-surface"
-      data-pointer-type={lastPointerType}
       role="application"
       aria-label="Interactive drawing canvas"
       className={`relative h-full w-full select-none overflow-hidden ${cursorClass}`}
-      style={{ touchAction: 'none', backgroundColor: bgColor }}
+      style={{ touchAction: 'none', backgroundColor: outerBg }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={(e) => finishPointerInteraction(e.pointerId, false)}
       onPointerCancel={(e) => finishPointerInteraction(e.pointerId, true)}
       onLostPointerCapture={(e) => finishPointerInteraction(e.pointerId, false)}
-      onPointerLeave={() => setEraserCursor(null)}
+      onPointerLeave={() => {
+        setEraserCursor(null);
+        setSpotlightPos(null);
+      }}
       onWheel={handleWheel}
     >
       <Stage
@@ -512,8 +972,11 @@ export function InkCanvas() {
         scaleY={camera.zoom}
         pixelRatio={dpr}
       >
-        {/* Layer 0: Optional Grid */}
+        {/* Layer 0: Paper Sheet / PDF Background / Infinite Grid */}
         <Layer listening={false}>
+          {activePage?.kind === 'fixed' && (
+            <PaperBackgroundLayer page={activePage} pdfDataUrl={pdfDataUrl} />
+          )}
           {gridLines.map((pts, idx) => (
             <Line
               key={idx}
@@ -526,21 +989,56 @@ export function InkCanvas() {
           ))}
         </Layer>
 
-        {/* Layer 1: Committed Vector Elements */}
+        {/* Layer 1: Committed Vector Ink, Text, Images & Shapes */}
         <Layer listening={false}>
-          {visibleElements.map((el) =>
-            el.type === 'stroke' ? (
-              <CommittedStrokeNode
-                key={el.id}
-                stroke={el}
-                selected={selectedSet.has(el.id)}
-                dragOffset={dragOffset}
-              />
-            ) : null,
-          )}
+          {visibleElements.map((el) => {
+            const isSel = selectedSet.has(el.id);
+            if (el.type === 'stroke') {
+              return (
+                <CommittedStrokeNode
+                  key={el.id}
+                  stroke={el}
+                  selected={isSel}
+                  dragOffset={dragOffset}
+                />
+              );
+            }
+            if (el.type === 'text') {
+              return (
+                <TextElementNode
+                  key={el.id}
+                  el={el}
+                  selected={isSel}
+                  hiddenForEdit={el.id === editingTextId}
+                  dragOffset={dragOffset}
+                />
+              );
+            }
+            if (el.type === 'image') {
+              return (
+                <AssetImageNode
+                  key={el.id}
+                  el={el}
+                  selected={isSel}
+                  dragOffset={dragOffset}
+                />
+              );
+            }
+            if (el.type === 'shape') {
+              return (
+                <ShapeElementNode
+                  key={el.id}
+                  el={el}
+                  selected={isSel}
+                  dragOffset={dragOffset}
+                />
+              );
+            }
+            return null;
+          })}
         </Layer>
 
-        {/* Layer 2: Dedicated 60 Hz Transient Live Preview & Eraser Cursor */}
+        {/* Layer 2: Transient Live Ink, Lasso, Shape Draft, Laser Trail & Eraser Cursor */}
         <Layer ref={liveLayerRef} listening={false}>
           <Path
             ref={liveStrokePathRef}
@@ -550,6 +1048,43 @@ export function InkCanvas() {
             listening={false}
             perfectDrawEnabled={false}
           />
+          {lassoPreview.length >= 2 && (
+            <Line
+              points={lassoPreview.flatMap((p) => [p.x, p.y])}
+              stroke="#60a5fa"
+              strokeWidth={1.5 / camera.zoom}
+              dash={[6 / camera.zoom, 4 / camera.zoom]}
+              fill="rgba(59, 130, 246, 0.1)"
+              closed
+              listening={false}
+            />
+          )}
+          {shapeDraft && (
+            <Rect
+              x={Math.min(shapeDraft.start.x, shapeDraft.end.x)}
+              y={Math.min(shapeDraft.start.y, shapeDraft.end.y)}
+              width={Math.abs(shapeDraft.end.x - shapeDraft.start.x)}
+              height={Math.abs(shapeDraft.end.y - shapeDraft.start.y)}
+              stroke={inkColor}
+              strokeWidth={2 / camera.zoom}
+              dash={[6 / camera.zoom, 4 / camera.zoom]}
+              fill="rgba(37, 99, 235, 0.1)"
+              listening={false}
+            />
+          )}
+          {laserTrail.length >= 2 && (
+            <Line
+              points={laserTrail.flatMap((p) => [p.x, p.y])}
+              stroke="#ef4444"
+              strokeWidth={5 / camera.zoom}
+              lineCap="round"
+              lineJoin="round"
+              shadowColor="#f97316"
+              shadowBlur={14}
+              opacity={0.9}
+              listening={false}
+            />
+          )}
           {activeTool === 'eraser' && eraserCursor && (
             <Circle
               x={eraserCursor.x}
@@ -563,6 +1098,48 @@ export function InkCanvas() {
           )}
         </Layer>
       </Stage>
+
+      {/* Inline Text Editor Overlay */}
+      {editingTextEl && textEditorScreenPos && (
+        <textarea
+          autoFocus
+          aria-label="Edit canvas text"
+          data-testid="canvas-text-editor"
+          defaultValue={editingTextEl.content}
+          onBlur={(e) => {
+            const val = e.target.value.trim();
+            if (val) updateTextContent(editingTextEl.id, e.target.value);
+            setEditingTextId(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setEditingTextId(null);
+            }
+          }}
+          style={{
+            position: 'absolute',
+            left: textEditorScreenPos.x,
+            top: textEditorScreenPos.y,
+            width: Math.max(180, editingTextEl.transform.width * camera.zoom),
+            minHeight: Math.max(40, editingTextEl.transform.height * camera.zoom),
+            fontSize: `${editingTextEl.fontSize * camera.zoom}px`,
+            color: editingTextEl.style.strokeColor,
+            lineHeight: editingTextEl.lineHeight,
+          }}
+          className="z-30 resize rounded border border-[var(--accent-primary)] bg-black/70 p-1.5 font-sans outline-none"
+        />
+      )}
+
+      {/* Teaching Mode Spotlight Overlay */}
+      {spotlightEnabled && spotlightPos && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-20"
+          style={{
+            background: `radial-gradient(circle 130px at ${spotlightPos.x}px ${spotlightPos.y}px, transparent 0%, rgba(0, 0, 0, 0.72) 100%)`,
+          }}
+        />
+      )}
     </div>
   );
 }

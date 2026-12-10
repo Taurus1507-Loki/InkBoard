@@ -1,0 +1,243 @@
+import { useRef, useState } from 'react';
+import {
+  Bookmark,
+  Copy,
+  FileUp,
+  GripVertical,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import type { PageOrientation, PageSizePreset, PaperTemplate } from '@/core/model';
+import { useCanvasStore } from '@/features/canvas/canvasStore';
+
+export function PageSidebar() {
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [onlyBookmarked, setOnlyBookmarked] = useState(false);
+
+  const pages = useCanvasStore((s) => s.pages);
+  const activePageId = useCanvasStore((s) => s.activePageId);
+  const elements = useCanvasStore((s) => s.elements);
+
+  const setActivePage = useCanvasStore((s) => s.setActivePage);
+  const addPage = useCanvasStore((s) => s.addPage);
+  const duplicatePage = useCanvasStore((s) => s.duplicatePage);
+  const deletePage = useCanvasStore((s) => s.deletePage);
+  const reorderPages = useCanvasStore((s) => s.reorderPages);
+  const updatePageProps = useCanvasStore((s) => s.updatePageProps);
+  const importPdfFile = useCanvasStore((s) => s.importPdfFile);
+
+  const activePage = pages.find((p) => p.id === activePageId) ?? pages[0] ?? null;
+
+  const displayedPages = onlyBookmarked ? pages.filter((p) => p.bookmarked) : pages;
+
+  return (
+    <aside
+      aria-label="Pages and paper settings"
+      className="flex w-60 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)]"
+    >
+      <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2.5">
+        <span className="text-xs font-semibold text-[var(--text-primary)]">
+          Pages ({pages.length})
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setOnlyBookmarked((v) => !v)}
+            aria-pressed={onlyBookmarked}
+            title="Filter bookmarked pages"
+            className={`rounded p-1 ${onlyBookmarked ? 'bg-[var(--accent-soft)] text-amber-400' : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'}`}
+          >
+            <Bookmark className="h-3.5 w-3.5" />
+          </button>
+          <input
+            ref={pdfInputRef}
+            type="file"
+            accept="application/pdf"
+            data-testid="pdf-upload-input"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) await importPdfFile(f);
+            }}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => pdfInputRef.current?.click()}
+            aria-label="Import PDF pages"
+            title="Import PDF into notebook"
+            className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]"
+          >
+            <FileUp className="h-3.5 w-3.5 text-[var(--ink-amber)]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void addPage()}
+            aria-label="Add page"
+            title="Add new page"
+            className="rounded bg-[var(--accent-primary)] p-1 text-white hover:bg-[var(--accent-primary-hover)]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Page Thumbnail List (Drag to reorder) */}
+      <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
+        {displayedPages.map((page) => {
+          const index = pages.findIndex((p) => p.id === page.id);
+          const count = elements.filter((e) => e.pageId === page.id).length;
+          const isActive = page.id === activePageId;
+          return (
+            <div
+              key={page.id}
+              draggable
+              onDragStart={() => setDragIndex(index)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => {
+                if (dragIndex !== null && dragIndex !== index) {
+                  void reorderPages(dragIndex, index);
+                }
+                setDragIndex(null);
+              }}
+              data-testid={`page-thumb-${index + 1}`}
+              onClick={() => setActivePage(page.id)}
+              className={`group cursor-pointer rounded-lg border p-2 transition-colors ${
+                isActive
+                  ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] hover:border-[var(--border-strong)]'
+              }`}
+            >
+              <div className="mb-1.5 flex items-center justify-between gap-1">
+                <div className="flex min-w-0 items-center gap-1">
+                  <GripVertical className="h-3 w-3 shrink-0 cursor-grab text-[var(--text-muted)]" />
+                  <span className="truncate text-[11px] font-medium text-[var(--text-primary)]">
+                    {index + 1}. {page.title || `Page ${index + 1}`}
+                  </span>
+                </div>
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    aria-label={`Bookmark page ${index + 1}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void updatePageProps(page.id, { bookmarked: !page.bookmarked });
+                    }}
+                    className={`rounded p-0.5 ${page.bookmarked ? 'text-amber-400' : 'text-[var(--text-muted)] opacity-0 group-hover:opacity-100'}`}
+                  >
+                    <Bookmark className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Duplicate page ${index + 1}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void duplicatePage(page.id);
+                    }}
+                    className="rounded p-0.5 text-[var(--text-muted)] opacity-0 hover:text-[var(--text-primary)] group-hover:opacity-100"
+                  >
+                    <Copy className="h-3 w-3" />
+                  </button>
+                  {pages.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label={`Delete page ${index + 1}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void deletePage(page.id);
+                      }}
+                      className="rounded p-0.5 text-red-400 opacity-0 hover:bg-red-500/15 group-hover:opacity-100"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div
+                className="flex h-16 items-center justify-between rounded border border-[var(--border-subtle)] px-2 text-[10px]"
+                style={{ backgroundColor: page.backgroundColor }}
+              >
+                <span
+                  className={
+                    page.backgroundColor === '#1b1c1e' ? 'text-white/60' : 'text-slate-600'
+                  }
+                >
+                  {page.pdfAssetId ? `PDF #${(page.pdfPageIndex ?? 0) + 1}` : page.template}
+                </span>
+                <span
+                  className={`rounded px-1.5 py-0.5 ${
+                    page.backgroundColor === '#1b1c1e'
+                      ? 'bg-white/10 text-white/80'
+                      : 'bg-slate-900/10 text-slate-700'
+                  }`}
+                >
+                  {count} items
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Active Page Template & Size Inspector */}
+      {activePage && (
+        <div className="space-y-2 border-t border-[var(--border-subtle)] p-3 text-xs">
+          <div className="font-semibold text-[var(--text-primary)]">Page Settings</div>
+          <label className="block space-y-1">
+            <span className="text-[11px] text-[var(--text-muted)]">Paper Template</span>
+            <select
+              aria-label="Paper template"
+              value={activePage.template}
+              onChange={(e) =>
+                void updatePageProps(activePage.id, {
+                  template: e.target.value as PaperTemplate,
+                })
+              }
+              className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-2 py-1 text-xs text-[var(--text-primary)]"
+            >
+              <option value="dark">Dark Charcoal</option>
+              <option value="blank">Blank White</option>
+              <option value="ruled">Ruled</option>
+              <option value="grid">Grid</option>
+              <option value="dotted">Dotted</option>
+              <option value="cornell">Cornell</option>
+            </select>
+          </label>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <select
+              aria-label="Page size"
+              value={activePage.sizePreset}
+              onChange={(e) =>
+                void updatePageProps(activePage.id, {
+                  sizePreset: e.target.value as PageSizePreset,
+                  kind: 'fixed',
+                })
+              }
+              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-1.5 py-1 text-[11px] text-[var(--text-primary)]"
+            >
+              <option value="A4">A4</option>
+              <option value="Letter">Letter</option>
+              <option value="custom">Custom</option>
+            </select>
+            <select
+              aria-label="Page orientation"
+              value={activePage.orientation}
+              onChange={(e) =>
+                void updatePageProps(activePage.id, {
+                  orientation: e.target.value as PageOrientation,
+                })
+              }
+              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-app)] px-1.5 py-1 text-[11px] text-[var(--text-primary)]"
+            >
+              <option value="portrait">Portrait</option>
+              <option value="landscape">Landscape</option>
+            </select>
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}
