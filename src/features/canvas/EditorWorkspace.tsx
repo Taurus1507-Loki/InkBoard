@@ -640,7 +640,7 @@ export function EditorWorkspace() {
       if (exportFormat === 'pdf') {
         const targetPages =
           exportScope === 'page' && activePage ? [activePage] : pages;
-        const pdfBytes = await exportNotebookToPdfBytes(targetPages, elements, getAssetBlob);
+        const pdfBytes = await exportNotebookToPdfBytes(targetPages, elements, getAssetBlob, theme);
         const ab = new ArrayBuffer(pdfBytes.byteLength);
         new Uint8Array(ab).set(pdfBytes);
         triggerBrowserDownload(new Blob([ab], { type: 'application/pdf' }), `${safeName}.pdf`);
@@ -654,6 +654,7 @@ export function EditorWorkspace() {
           const svg = exportElementsToSvg(targetEls, activePage, {
             background: exportBg,
             backgroundColor: bgColor,
+            theme,
           });
           triggerBrowserDownload(
             new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
@@ -667,8 +668,9 @@ export function EditorWorkspace() {
           const pngBlob = await exportPageToPngBlob(
             targetEls,
             activePage,
-            { background: exportBg, backgroundColor: bgColor, scale: 2 },
+            { background: exportBg, backgroundColor: bgColor, scale: 2, theme },
             pdfUrl,
+            getAssetBlob,
           );
           triggerBrowserDownload(pngBlob, `${safeName}.png`);
         }
