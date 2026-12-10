@@ -109,9 +109,13 @@ export function clampFixedPageCamera(
   stageHeight: number,
   pad: SafePadding = DEFAULT_FIXED_PAGE_PADDING,
 ): ViewportTransform {
-  const zoom = clampZoom(camera.zoom);
   const availW = Math.max(80, stageWidth - pad.left - pad.right);
   const availH = Math.max(80, stageHeight - pad.top - pad.bottom);
+  const fitZoom = clampZoom(
+    Math.min(availW / Math.max(1, pageWidth), availH / Math.max(1, pageHeight), 1.5),
+  );
+  // Prevent fixed notebook pages from shrinking smaller than full-page Fit when zooming out
+  const zoom = Math.min(MAX_ZOOM, Math.max(fitZoom, clampZoom(camera.zoom)));
   const scaledW = pageWidth * zoom;
   const scaledH = pageHeight * zoom;
 

@@ -196,12 +196,14 @@ const TextElementNode = React.memo(function TextElementNode({
   hiddenForEdit,
   dragOffset,
   lightCanvas,
+  maxPageWidth,
 }: {
   el: TextElement;
   selected: boolean;
   hiddenForEdit: boolean;
   dragOffset: Point2D | null;
   lightCanvas: boolean;
+  maxPageWidth?: number;
 }) {
   if (hiddenForEdit) return null;
   const dx = selected && dragOffset ? dragOffset.x : 0;
@@ -209,7 +211,8 @@ const TextElementNode = React.memo(function TextElementNode({
   const effectiveColor = resolveAdaptiveColor(el.style.strokeColor, lightCanvas);
   const x = el.transform.x + dx;
   const y = el.transform.y + dy;
-  const width = Math.max(40, el.transform.width);
+  const rawWidth = Math.max(40, el.transform.width);
+  const width = maxPageWidth !== undefined ? Math.min(rawWidth, maxPageWidth) : rawWidth;
   const height = Math.max(28, el.transform.height);
   const isBold = el.fontWeight >= 600;
   const isItalic = Boolean(el.italic);
@@ -243,6 +246,7 @@ const TextElementNode = React.memo(function TextElementNode({
         y={0}
         width={width}
         padding={6}
+        wrap="word"
         text={el.content}
         fontFamily={el.fontFamily}
         fontSize={el.fontSize}
@@ -1933,6 +1937,10 @@ export function InkCanvas() {
               );
             }
             if (el.type === 'text') {
+              const maxPageWidth =
+                activePage?.kind === 'fixed'
+                  ? Math.max(60, activePage.width - el.transform.x - 20)
+                  : undefined;
               return (
                 <TextElementNode
                   key={el.id}
@@ -1941,6 +1949,7 @@ export function InkCanvas() {
                   hiddenForEdit={el.id === editingTextId}
                   dragOffset={effectiveDrag}
                   lightCanvas={lightCanvas}
+                  maxPageWidth={maxPageWidth}
                 />
               );
             }
@@ -2181,7 +2190,7 @@ export function InkCanvas() {
       {editingTextEl && textEditorScreenPos && (() => {
         const maxWorldW =
           activePage?.kind === 'fixed'
-            ? Math.max(200, Math.min(760, activePage.width - editingTextEl.transform.x - 16))
+            ? Math.max(60, activePage.width - editingTextEl.transform.x - 20)
             : 760;
         const measured = measureFreeFlowText({
           text: textDraft,

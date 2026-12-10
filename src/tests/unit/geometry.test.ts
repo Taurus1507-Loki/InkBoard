@@ -240,8 +240,9 @@ describe('CommandHistory undo/redo transactions', () => {
     expect(fit.x + 794 * fit.zoom).toBeLessThanOrEqual(1024 - pad.right + 0.01);
     expect(fit.y + 1123 * fit.zoom).toBeLessThanOrEqual(700 - pad.bottom + 0.01);
 
-    // Trying to pan off-screen while page fits locks it rigidly centered
-    const triedOffscreen = clampFixedPageCamera({ x: -500, y: 900, zoom: fit.zoom }, 794, 1123, 1024, 700, pad);
+    // Trying to pan off-screen or zoom smaller than full-page Fit locks it rigidly centered at fitZoom
+    const triedOffscreen = clampFixedPageCamera({ x: -500, y: 900, zoom: 0.2 }, 794, 1123, 1024, 700, pad);
+    expect(triedOffscreen.zoom).toBeCloseTo(fit.zoom, 4);
     expect(triedOffscreen.x).toBeCloseTo(fit.x, 2);
     expect(triedOffscreen.y).toBeCloseTo(fit.y, 2);
 

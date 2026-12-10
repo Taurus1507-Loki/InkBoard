@@ -594,6 +594,13 @@ function getFixedPagePad(presentationMode: boolean): SafePadding {
   };
 }
 
+function computeTextMaxWidth(x: number, activePage: Page | undefined): number {
+  if (activePage?.kind === 'fixed') {
+    return Math.max(60, activePage.width - x - 20);
+  }
+  return 760;
+}
+
 export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   loading: true,
   file: null,
@@ -1354,6 +1361,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     const {
       file,
       activePageId,
+      pages,
       elements,
       inkColor,
       textFontFamily,
@@ -1365,9 +1373,19 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       textHighlightColor,
     } = get();
     if (!file || !activePageId) return null;
+    const activePage = pages.find((p) => p.id === activePageId);
+    const clampedX =
+      activePage?.kind === 'fixed'
+        ? Math.max(16, Math.min(x, Math.max(16, activePage.width - 120)))
+        : x;
+    const clampedY =
+      activePage?.kind === 'fixed'
+        ? Math.max(16, Math.min(y, Math.max(16, activePage.height - 48)))
+        : y;
     const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
     const now = Date.now();
     const id = createId();
+    const maxWidth = computeTextMaxWidth(clampedX, activePage);
     const measured = measureFreeFlowText({
       text: initialText,
       fontFamily: textFontFamily,
@@ -1375,6 +1393,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       fontWeight: textFontWeight,
       italic: textItalic,
       lineHeight: 1.4,
+      maxWidth,
     });
     const textEl: TextElement = {
       id,
@@ -1395,8 +1414,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       align: textAlign,
       lineHeight: 1.4,
       transform: {
-        x,
-        y,
+        x: clampedX,
+        y: clampedY,
         width: measured.width,
         height: measured.height,
         rotation: 0,
@@ -1427,7 +1446,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   },
 
   updateTextFormatting: (patch) => {
-    const { activePageId, elements, selectedIds, editingTextId } = get();
+    const { activePageId, pages, elements, selectedIds, editingTextId } = get();
     const prefUpdate: Partial<CanvasEditorState> = {};
     if (patch.fontFamily !== undefined) prefUpdate.textFontFamily = patch.fontFamily;
     if (patch.fontSize !== undefined) {
@@ -1442,6 +1461,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     set(prefUpdate);
 
     if (!activePageId) return;
+    const activePage = pages.find((p) => p.id === activePageId);
     const targetIds = new Set<string>(selectedIds);
     if (editingTextId) targetIds.add(editingTextId);
     const before = elements.filter(
@@ -1464,6 +1484,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
         patch.fontSize !== undefined ||
         patch.fontWeight !== undefined ||
         patch.italic !== undefined;
+      const maxWidth = computeTextMaxWidth(el.transform.x, activePage);
       const measured = metricsChanged
         ? measureFreeFlowText({
             text: el.content,
@@ -1472,8 +1493,12 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
             fontWeight: nextFontWeight,
             italic: nextItalic,
             lineHeight: el.lineHeight,
+            maxWidth,
           })
-        : { width: el.transform.width, height: el.transform.height };
+        : {
+            width: Math.min(el.transform.width, maxWidth),
+            height: el.transform.height,
+          };
       return {
         ...el,
         fontFamily: nextFontFamily,
@@ -1513,10 +1538,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       | undefined;
     if (!target || target.content === content) return;
     const activePage = pages.find((p) => p.id === activePageId);
-    const maxWidth =
-      activePage?.kind === 'fixed'
-        ? Math.max(200, Math.min(760, activePage.width - target.transform.x - 16))
-        : 760;
+    const maxWidth = computeTextMaxWidth(target.transform.x, activePage);
     const measured = measureFreeFlowText({
       text: content,
       fontFamily: target.fontFamily,
