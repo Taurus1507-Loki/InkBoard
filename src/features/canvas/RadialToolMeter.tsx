@@ -1,18 +1,31 @@
 import React from 'react';
 import {
+  ArrowUpRight,
   BoxSelect,
+  Circle,
   ClipboardPaste,
+  Diamond,
   Eraser,
   Highlighter,
+  Minus,
   MousePointer2,
   PenTool,
+  Shapes,
+  Square,
+  Triangle,
   Type,
   Undo2,
 } from 'lucide-react';
 import type { Point2D } from '@/core/model';
+import type { ActiveCanvasTool } from './canvasStore';
 import {
+  FIGURE_ARC_END_DEG,
+  FIGURE_ARC_START_DEG,
   RADIAL_DEAD_ZONE,
+  RADIAL_FIGURE_SUBS,
+  RADIAL_OUTER_R,
   RADIAL_SLICES,
+  computeFigureSubIndex,
   computeRadialSliceIndex,
   type RadialActionId,
 } from './radialMenuConfig';
@@ -25,12 +38,24 @@ const RADIAL_ICONS: Record<RadialActionId, React.ComponentType<{ className?: str
   paste: ClipboardPaste,
   lasso: BoxSelect,
   select: MousePointer2,
+  figures: Shapes,
   undo: Undo2,
 };
 
-const OUTER_R = 114;
+const FIGURE_ICONS: Partial<Record<ActiveCanvasTool, React.ComponentType<{ className?: string }>>> = {
+  rect: Square,
+  ellipse: Circle,
+  connector: ArrowUpRight,
+  line: Minus,
+  diamond: Diamond,
+  triangle: Triangle,
+};
+
 const INNER_R = 36;
 const LABEL_R = 76;
+const SUB_INNER_R = RADIAL_OUTER_R + 6;
+const SUB_OUTER_R = RADIAL_OUTER_R + 66;
+const SUB_LABEL_R = (SUB_INNER_R + SUB_OUTER_R) / 2;
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDegFromTop: number): Point2D {
   const rad = ((angleDegFromTop - 90) * Math.PI) / 180;
@@ -68,6 +93,7 @@ interface RadialToolMeterProps {
   stageWidth: number;
   stageHeight: number;
   activeTool: string;
+  figuresExpanded: boolean;
 }
 
 export function RadialToolMeter({
@@ -76,27 +102,40 @@ export function RadialToolMeter({
   stageWidth,
   stageHeight,
   activeTool,
+  figuresExpanded,
 }: RadialToolMeterProps) {
-  const margin = OUTER_R + 14;
+  const maxVisualR = SUB_OUTER_R + 10;
   const clampedCenter: Point2D = {
-    x: Math.max(margin, Math.min(Math.max(margin, stageWidth - margin), center.x)),
-    y: Math.max(margin, Math.min(Math.max(margin, stageHeight - margin), center.y)),
+    x: Math.max(maxVisualR, Math.min(Math.max(maxVisualR, stageWidth - RADIAL_OUTER_R - 14), center.x)),
+    y: Math.max(maxVisualR, Math.min(Math.max(maxVisualR, stageHeight - maxVisualR), center.y)),
   };
 
   const dx = cursor.x - center.x;
   const dy = cursor.y - center.y;
   const dist = Math.hypot(dx, dy);
-  const hoveredIdx = computeRadialSliceIndex(dx, dy, RADIAL_SLICES.length, RADIAL_DEAD_ZONE);
-  const hoveredSlice = hoveredIdx !== null ? RADIAL_SLICES[hoveredIdx]! : null;
 
-  const size = (OUTER_R + 12) * 2;
+  const subFigureIdx = figuresExpanded ? computeFigureSubIndex(dx, dy) : null;
+  const hoveredFigure = subFigureIdx !== null ? RADIAL_FIGURE_SUBS[subFigureIdx]! : null;
+  const hoveredIdx =
+    hoveredFigure !== null
+      ? RADIAL_SLICES.findIndex((s) => s.id === 'figures')
+      : computeRadialSliceIndex(dx, dy, RADIAL_SLICES.length, RADIAL_DEAD_ZONE);
+  const hoveredSlice = hoveredIdx !== null && hoveredIdx >= 0 ? RADIAL_SLICES[hoveredIdx]! : null;
+
+  const size = maxVisualR * 2;
   const half = size / 2;
   const step = 360 / RADIAL_SLICES.length;
-  const gapDeg = 2.4;
+  const gapDeg = 2.2;
 
-  // Meter needle angle (follows exact pointer direction smoothly)
+  const subCount = RADIAL_FIGURE_SUBS.length;
+  const subStep = (FIGURE_ARC_END_DEG - FIGURE_ARC_START_DEG) / subCount;
+  const subGapDeg = 2;
+
   const pointerAngleDeg = ((Math.atan2(dy, dx) * 180) / Math.PI + 90 + 360) % 360;
-  const needleTip = polarToCartesian(half, half, INNER_R + 12, pointerAngleDeg);
+  const needleLen = hoveredFigure ? SUB_INNER_R + 6 : INNER_R + 12;
+  const needleTip = polarToCartesian(half, half, needleLen, pointerAngleDeg);
+
+  const isFigureToolActive = RADIAL_FIGURE_SUBS.some((f) => f.tool === activeTool);
 
   return (
     <div
@@ -120,20 +159,21 @@ export function RadialToolMeter({
         <circle
           cx={half}
           cy={half}
-          r={OUTER_R + 4}
+          r={RADIAL_OUTER_R + 4}
           fill="rgba(18, 19, 22, 0.88)"
           stroke="rgba(255, 255, 255, 0.14)"
           strokeWidth={1.5}
         />
 
-        {/* Meter wedges */}
+        {/* Main 9-slice meter wedges */}
         {RADIAL_SLICES.map((slice, idx) => {
           const centerDeg = idx * step;
           const startDeg = centerDeg - step / 2 + gapDeg / 2;
           const endDeg = centerDeg + step / 2 - gapDeg / 2;
           const isHovered = hoveredIdx === idx;
-          const isCurrent = activeTool === slice.id;
-          const d = describeRingSector(half, half, INNER_R, OUTER_R, startDeg, endDeg);
+          const isCurrent =
+            activeTool === slice.id || (slice.id === 'figures' && isFigureToolActive);
+          const d = describeRingSector(half, half, INNER_R, RADIAL_OUTER_R, startDeg, endDeg);
           return (
             <path
               key={slice.id}
@@ -158,13 +198,45 @@ export function RadialToolMeter({
           );
         })}
 
+        {/* Expandable Outer Figure Sub-Arc (Rect, Circle, Arrow, Line, Diamond, Triangle) */}
+        {figuresExpanded &&
+          RADIAL_FIGURE_SUBS.map((fig, idx) => {
+            const startDeg = FIGURE_ARC_START_DEG + idx * subStep + subGapDeg / 2;
+            const endDeg = FIGURE_ARC_START_DEG + (idx + 1) * subStep - subGapDeg / 2;
+            const isHovered = subFigureIdx === idx;
+            const isCurrent = activeTool === fig.tool;
+            const d = describeRingSector(half, half, SUB_INNER_R, SUB_OUTER_R, startDeg, endDeg);
+            return (
+              <path
+                key={fig.tool}
+                d={d}
+                fill={
+                  isHovered
+                    ? '#16a34a'
+                    : isCurrent
+                      ? 'rgba(22, 163, 74, 0.34)'
+                      : 'rgba(24, 27, 34, 0.96)'
+                }
+                stroke={
+                  isHovered
+                    ? '#86efac'
+                    : isCurrent
+                      ? 'rgba(74, 222, 128, 0.7)'
+                      : 'rgba(255, 255, 255, 0.14)'
+                }
+                strokeWidth={isHovered ? 2 : 1}
+                className="transition-colors duration-75"
+              />
+            );
+          })}
+
         {/* Inner meter hub */}
         <circle
           cx={half}
           cy={half}
           r={INNER_R - 2}
           fill="#16181d"
-          stroke={hoveredSlice ? '#60a5fa' : 'rgba(255, 255, 255, 0.18)'}
+          stroke={hoveredFigure ? '#4ade80' : hoveredSlice ? '#60a5fa' : 'rgba(255, 255, 255, 0.18)'}
           strokeWidth={2}
         />
 
@@ -175,14 +247,14 @@ export function RadialToolMeter({
             y1={half}
             x2={needleTip.x}
             y2={needleTip.y}
-            stroke="#60a5fa"
+            stroke={hoveredFigure ? '#4ade80' : '#60a5fa'}
             strokeWidth={3}
             strokeLinecap="round"
           />
         )}
       </svg>
 
-      {/* Crisp icons & short labels positioned on each wedge */}
+      {/* Main wedge icons & short labels */}
       {RADIAL_SLICES.map((slice, idx) => {
         const Icon = RADIAL_ICONS[slice.id];
         const pos = polarToCartesian(half, half, LABEL_R, idx * step);
@@ -196,12 +268,35 @@ export function RadialToolMeter({
             }`}
           >
             <Icon className="h-4 w-4" />
-            <span className="mt-0.5 text-[10px] font-semibold leading-none tracking-tight">
+            <span className="mt-0.5 text-[9.5px] font-semibold leading-none tracking-tight">
               {slice.shortLabel}
             </span>
           </div>
         );
       })}
+
+      {/* Outer Figure sub-arc icons & labels */}
+      {figuresExpanded &&
+        RADIAL_FIGURE_SUBS.map((fig, idx) => {
+          const Icon = FIGURE_ICONS[fig.tool] ?? Square;
+          const midDeg = FIGURE_ARC_START_DEG + (idx + 0.5) * subStep;
+          const pos = polarToCartesian(half, half, SUB_LABEL_R, midDeg);
+          const isHovered = subFigureIdx === idx;
+          return (
+            <div
+              key={`fig-lbl-${fig.tool}`}
+              style={{ left: pos.x, top: pos.y }}
+              className={`absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center transition-transform duration-75 ${
+                isHovered ? 'scale-110 text-white' : 'text-slate-200'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span className="mt-0.5 text-[9px] font-semibold leading-none tracking-tight">
+                {fig.shortLabel}
+              </span>
+            </div>
+          );
+        })}
 
       {/* Center hub readout */}
       <div
@@ -209,7 +304,7 @@ export function RadialToolMeter({
         className="absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center text-center"
       >
         <span className="text-[10px] font-bold leading-tight text-white">
-          {hoveredSlice ? hoveredSlice.shortLabel : 'Cancel'}
+          {hoveredFigure ? hoveredFigure.shortLabel : hoveredSlice ? hoveredSlice.shortLabel : 'Cancel'}
         </span>
       </div>
     </div>

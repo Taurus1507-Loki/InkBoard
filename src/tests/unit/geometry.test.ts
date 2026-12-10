@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { RADIAL_SLICES, computeRadialSliceIndex } from '@/features/canvas/radialMenuConfig';
+import {
+  RADIAL_FIGURE_SUBS,
+  RADIAL_SLICES,
+  computeFigureSubIndex,
+  computeRadialSliceIndex,
+} from '@/features/canvas/radialMenuConfig';
 import {
   INK_PRESETS,
   applyStraightLineConstraint,
@@ -274,20 +279,29 @@ describe('CommandHistory undo/redo transactions', () => {
     expect(countWords('one two   three\nfour')).toBe(4);
   });
 
-  it('maps right-click radial meter cursor angles to the 8 tool slices and center cancel zone', () => {
+  it('maps right-click radial meter cursor angles to all 9 slices, figure sub-arc, and center cancel zone', () => {
     // Center dead-zone cancels cleanly
     expect(computeRadialSliceIndex(5, 5)).toBeNull();
-    // 12 o'clock (up) -> Handwriting (pen)
+    // 12 o'clock (0°) -> Handwriting (pen)
     expect(RADIAL_SLICES[computeRadialSliceIndex(0, -60)!]?.id).toBe('pen');
-    // 1:30 (up-right) -> Text
-    expect(RADIAL_SLICES[computeRadialSliceIndex(50, -50)!]?.id).toBe('text');
-    // 3 o'clock (right) -> Eraser
-    expect(RADIAL_SLICES[computeRadialSliceIndex(60, 0)!]?.id).toBe('eraser');
-    // 6 o'clock (down) -> Paste
-    expect(RADIAL_SLICES[computeRadialSliceIndex(0, 60)!]?.id).toBe('paste');
-    // 9 o'clock (left) -> Select
-    expect(RADIAL_SLICES[computeRadialSliceIndex(-60, 0)!]?.id).toBe('select');
-    // 10:30 (up-left) -> Undo
-    expect(RADIAL_SLICES[computeRadialSliceIndex(-50, -50)!]?.id).toBe('undo');
+    // 40° -> Text
+    expect(RADIAL_SLICES[computeRadialSliceIndex(40, -50)!]?.id).toBe('text');
+    // 80° -> Eraser
+    expect(RADIAL_SLICES[computeRadialSliceIndex(60, -10)!]?.id).toBe('eraser');
+    // 160° -> Paste
+    expect(RADIAL_SLICES[computeRadialSliceIndex(20, 60)!]?.id).toBe('paste');
+    // 280° (left/up-left) -> Figures
+    expect(RADIAL_SLICES[computeRadialSliceIndex(-60, -10)!]?.id).toBe('figures');
+    // 320° -> Undo
+    expect(RADIAL_SLICES[computeRadialSliceIndex(-40, -50)!]?.id).toBe('undo');
+
+    // Outer Figure sub-arc (dist >= 114): Rect, Circle, Arrow, Line, Diamond, Triangle
+    expect(computeFigureSubIndex(-60, -10)).toBeNull(); // Inside inner ring
+    const leftOuter = computeFigureSubIndex(-140, 0);
+    expect(leftOuter).not.toBeNull();
+    expect(RADIAL_FIGURE_SUBS[leftOuter!]?.tool).toBe('connector'); // Arrow at 270°
+    const topLeftOuter = computeFigureSubIndex(-40, -140);
+    expect(topLeftOuter).not.toBeNull();
+    expect(RADIAL_FIGURE_SUBS[topLeftOuter!]?.tool).toBe('triangle');
   });
 });

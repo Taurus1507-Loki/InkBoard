@@ -58,7 +58,14 @@ import { renderPdfPageToDataUrl } from '@/features/notebooks/pdfService';
 import { useCanvasStore } from './canvasStore';
 import { registerActiveTextDraftBridge } from './textEditorBridge';
 import { RadialToolMeter } from './RadialToolMeter';
-import { RADIAL_SLICES, computeRadialSliceIndex } from './radialMenuConfig';
+import {
+  RADIAL_DEAD_ZONE,
+  RADIAL_FIGURE_SUBS,
+  RADIAL_OUTER_R,
+  RADIAL_SLICES,
+  computeFigureSubIndex,
+  computeRadialSliceIndex,
+} from './radialMenuConfig';
 
 function useHtmlImage(src: string | null): HTMLImageElement | null {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
@@ -832,12 +839,14 @@ export function InkCanvas() {
     anchorScreen: Point2D;
     currentScreen: Point2D;
     anchorWorld: Point2D;
+    figuresExpanded: boolean;
   } | null>(null);
   const radialMenuRef = useRef<{
     pointerId: number;
     anchorScreen: Point2D;
     currentScreen: Point2D;
     anchorWorld: Point2D;
+    figuresExpanded: boolean;
   } | null>(null);
 
   const theme = useThemeStore((s) => s.theme);
@@ -1309,6 +1318,7 @@ export function InkCanvas() {
         anchorScreen: screenPt,
         currentScreen: screenPt,
         anchorWorld: screenToWorld(screenPt, camera),
+        figuresExpanded: false,
       };
       radialMenuRef.current = nextRadial;
       setRadialMenu(nextRadial);
@@ -1553,7 +1563,25 @@ export function InkCanvas() {
     if (spotlightEnabled) setSpotlightPos(screenPt);
 
     if (radialMenuRef.current && radialMenuRef.current.pointerId === e.pointerId) {
-      const updated = { ...radialMenuRef.current, currentScreen: screenPt };
+      const prev = radialMenuRef.current;
+      const dx = screenPt.x - prev.anchorScreen.x;
+      const dy = screenPt.y - prev.anchorScreen.y;
+      const dist = Math.hypot(dx, dy);
+      const innerIdx = computeRadialSliceIndex(dx, dy, RADIAL_SLICES.length, RADIAL_DEAD_ZONE);
+      const innerId = innerIdx !== null ? RADIAL_SLICES[innerIdx]?.id : null;
+      let nextFiguresExpanded = prev.figuresExpanded;
+      if (innerId === 'figures') {
+        nextFiguresExpanded = true;
+      } else if (dist >= RADIAL_DEAD_ZONE && dist < RADIAL_OUTER_R && innerId !== null) {
+        nextFiguresExpanded = false;
+      } else if (dist >= RADIAL_OUTER_R && prev.figuresExpanded && computeFigureSubIndex(dx, dy) === null) {
+        nextFiguresExpanded = false;
+      }
+      const updated = {
+        ...prev,
+        currentScreen: screenPt,
+        figuresExpanded: nextFiguresExpanded,
+      };
       radialMenuRef.current = updated;
       setRadialMenu(updated);
       return;
@@ -1750,6 +1778,10 @@ export function InkCanvas() {
         setActiveTool(actionId);
         return;
       }
+      if (actionId === 'figures') {
+        setActiveTool('rect');
+        return;
+      }
       if (actionId === 'undo') {
         undo();
         return;
@@ -1788,9 +1820,14 @@ export function InkCanvas() {
       if (!cancelled) {
         const dx = rm.currentScreen.x - rm.anchorScreen.x;
         const dy = rm.currentScreen.y - rm.anchorScreen.y;
-        const idx = computeRadialSliceIndex(dx, dy, RADIAL_SLICES.length);
-        if (idx !== null) {
-          executeRadialAction(RADIAL_SLICES[idx]!.id, rm.anchorWorld);
+        const subIdx = rm.figuresExpanded ? computeFigureSubIndex(dx, dy) : null;
+        if (subIdx !== null) {
+          setActiveTool(RADIAL_FIGURE_SUBS[subIdx]!.tool);
+        } else {
+          const idx = computeRadialSliceIndex(dx, dy, RADIAL_SLICES.length);
+          if (idx !== null) {
+            executeRadialAction(RADIAL_SLICES[idx]!.id, rm.anchorWorld);
+          }
         }
       }
       return;
@@ -2449,6 +2486,7 @@ export function InkCanvas() {
           stageWidth={stageSize.width}
           stageHeight={stageSize.height}
           activeTool={activeTool}
+          figuresExpanded={radialMenu.figuresExpanded}
         />
       )}
 
