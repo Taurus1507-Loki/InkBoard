@@ -655,6 +655,58 @@ const SHAPE_TOOL_MAP: Partial<Record<string, ShapeKind>> = {
   arrow: 'arrow',
 };
 
+type ResizeHandleId = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+interface ResizeRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+function getResizeHandles(box: ResizeRect): Array<{ id: ResizeHandleId; x: number; y: number; cursor: string }> {
+  const { x, y, width, height } = box;
+  const mx = x + width / 2;
+  const my = y + height / 2;
+  return [
+    { id: 'nw', x, y, cursor: 'nwse-resize' },
+    { id: 'n', x: mx, y, cursor: 'ns-resize' },
+    { id: 'ne', x: x + width, y, cursor: 'nesw-resize' },
+    { id: 'e', x: x + width, y: my, cursor: 'ew-resize' },
+    { id: 'se', x: x + width, y: y + height, cursor: 'nwse-resize' },
+    { id: 's', x: mx, y: y + height, cursor: 'ns-resize' },
+    { id: 'sw', x, y: y + height, cursor: 'nesw-resize' },
+    { id: 'w', x, y: my, cursor: 'ew-resize' },
+  ];
+}
+
+function computeResizedRect(
+  start: ResizeRect,
+  handle: ResizeHandleId,
+  dx: number,
+  dy: number,
+  minSize = 24,
+): ResizeRect {
+  let { x, y, width, height } = start;
+  if (handle.includes('e')) {
+    width = Math.max(minSize, start.width + dx);
+  }
+  if (handle.includes('s')) {
+    height = Math.max(minSize, start.height + dy);
+  }
+  if (handle.includes('w')) {
+    const clampedDx = Math.min(dx, start.width - minSize);
+    x = start.x + clampedDx;
+    width = start.width - clampedDx;
+  }
+  if (handle.includes('n')) {
+    const clampedDy = Math.min(dy, start.height - minSize);
+    y = start.y + clampedDy;
+    height = start.height - clampedDy;
+  }
+  return { x, y, width, height };
+}
+
 export function InkCanvas() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const liveStrokePathRef = useRef<Konva.Path | null>(null);
@@ -666,9 +718,11 @@ export function InkCanvas() {
   const [shiftPressed, setShiftPressed] = useState(false);
   const [eraserCursor, setEraserCursor] = useState<Point2D | null>(null);
   const [dragOffset, setDragOffset] = useState<Point2D | null>(null);
+  const [resizePreview, setResizePreview] = useState<{ elementId: string; rect: ResizeRect } | null>(null);
+  const [hoverResizeCursor, setHoverResizeCursor] = useState<string | null>(null);
+  const [textDraft, setTextDraft] = useState<string>('');
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const [marqueeDraft, setMarqueeDraft] = useState<{ start: Point2D; end: Point2D } | null>(null);
-  const [lassoPreview, setLassoPreview] = useState<Point2D[]>([]);
   const [shapeDraft, setShapeDraft] = useState<{ start: Point2D; end: Point2D } | null>(null);
   const [connectorDraft, setConnectorDraft] = useState<{
     startBinding: ConnectorBinding;
@@ -707,10 +761,11 @@ export function InkCanvas() {
   const commitStroke = useCanvasStore((s) => s.commitStroke);
   const addTextAt = useCanvasStore((s) => s.addTextAt);
   const updateTextContent = useCanvasStore((s) => s.updateTextContent);
+  const discardEmptyText = useCanvasStore((s) => s.discardEmptyText);
+  const resizeElement = useCanvasStore((s) => s.resizeElement);
   const addBasicShape = useCanvasStore((s) => s.addBasicShape);
   const addConnector = useCanvasStore((s) => s.addConnector);
   const addFrame = useCanvasStore((s) => s.addFrame);
-  const selectByLasso = useCanvasStore((s) => s.selectByLasso);
   const selectByMarquee = useCanvasStore((s) => s.selectByMarquee);
   const applyErasePath = useCanvasStore((s) => s.applyErasePath);
   const moveSelected = useCanvasStore((s) => s.moveSelected);
@@ -747,7 +802,13 @@ export function InkCanvas() {
   const drawPointsRef = useRef<StrokePoint[]>([]);
   const drawUsedRealPressureRef = useRef(false);
   const erasePathRef = useRef<Point2D[]>([]);
-  const lassoRef = useRef<Point2D[]>([]);
+  const textAreaRef = useRef<HTMLTextAreaElement | null>(null);
+  const resizeDragRef = useRef<{
+    elementId: string;
+    handle: ResizeHandleId;
+    startPointer: Point2D;
+    startRect: ResizeRect;
+  } | null>(null);
   const panStartRef = useRef<{ screen: Point2D; camera: { x: number; y: number } } | null>(null);
   const pinchStartRef = useRef<{
     dist: number;
@@ -779,11 +840,22 @@ export function InkCanvas() {
     return out;
   }, [pageElements, selectedIds]);
 
-  // Live map incorporating active dragOffset so attached connectors track moving nodes at 60 FPS!
+  // Live map incorporating active dragOffset AND live corner resizePreview so attached connectors track at 60 FPS!
   const liveElementsById = useMemo(() => {
     const map = new Map<string, CanvasElement>();
     for (const el of pageElements) {
-      if (dragOffset && selectedSet.has(el.id) && !el.locked) {
+      if (resizePreview && resizePreview.elementId === el.id && !el.locked) {
+        map.set(el.id, {
+          ...el,
+          transform: {
+            ...el.transform,
+            x: resizePreview.rect.x,
+            y: resizePreview.rect.y,
+            width: resizePreview.rect.width,
+            height: resizePreview.rect.height,
+          },
+        });
+      } else if (dragOffset && selectedSet.has(el.id) && !el.locked) {
         map.set(el.id, {
           ...el,
           transform: {
@@ -797,7 +869,43 @@ export function InkCanvas() {
       }
     }
     return map;
-  }, [dragOffset, pageElements, selectedSet]);
+  }, [dragOffset, pageElements, resizePreview, selectedSet]);
+
+  // Single selected resizable element + its live 8-point corner/edge handles
+  const resizableElement = useMemo(() => {
+    if (selectedIds.length !== 1) return null;
+    const el = pageElements.find((e) => e.id === selectedIds[0]);
+    if (!el || el.locked || el.type === 'connector' || el.type === 'group') return null;
+    return el;
+  }, [pageElements, selectedIds]);
+
+  const resizableBox = useMemo<ResizeRect | null>(() => {
+    if (!resizableElement) return null;
+    if (resizePreview && resizePreview.elementId === resizableElement.id) {
+      return resizePreview.rect;
+    }
+    const dx = dragOffset ? dragOffset.x : 0;
+    const dy = dragOffset ? dragOffset.y : 0;
+    if (resizableElement.type === 'stroke') {
+      return {
+        x: resizableElement.bbox[0] + dx,
+        y: resizableElement.bbox[1] + dy,
+        width: Math.max(8, resizableElement.bbox[2] - resizableElement.bbox[0]),
+        height: Math.max(8, resizableElement.bbox[3] - resizableElement.bbox[1]),
+      };
+    }
+    return {
+      x: resizableElement.transform.x + dx,
+      y: resizableElement.transform.y + dy,
+      width: Math.max(24, resizableElement.transform.width),
+      height: Math.max(20, resizableElement.transform.height),
+    };
+  }, [dragOffset, resizableElement, resizePreview]);
+
+  const resizeHandles = useMemo(
+    () => (resizableBox ? getResizeHandles(resizableBox) : []),
+    [resizableBox],
+  );
 
   // Viewport frustum culling via RBush spatial index (always keep connectors & frames visible)
   const visibleElements = useMemo(() => {
@@ -817,6 +925,20 @@ export function InkCanvas() {
         | undefined) ?? null,
     [pageElements, editingTextId],
   );
+
+  // Sync draft & reliably focus text editor on next animation frame so pointerup never steals focus
+  useEffect(() => {
+    if (!editingTextEl) return;
+    setTextDraft(editingTextEl.content);
+    const raf = requestAnimationFrame(() => {
+      const ta = textAreaRef.current;
+      if (ta) {
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [editingTextEl]);
 
   const dpr = useMemo(
     () => clampDpr(typeof window !== 'undefined' ? window.devicePixelRatio : 1),
@@ -947,6 +1069,15 @@ export function InkCanvas() {
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).tagName === 'TEXTAREA') return;
     const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
+
+    // Handle Text tool BEFORE setPointerCapture so clicking creates & focuses the textarea cleanly!
+    if (activeTool === 'text' && (e.button === 0 || e.pointerType !== 'mouse')) {
+      e.preventDefault();
+      const worldPt = screenToWorld(screenPt, camera);
+      addTextAt(worldPt.x, worldPt.y, '');
+      return;
+    }
+
     activePointersRef.current.set(e.pointerId, {
       x: screenPt.x,
       y: screenPt.y,
@@ -968,8 +1099,6 @@ export function InkCanvas() {
       activeDrawPointerIdRef.current = null;
       drawPointsRef.current = [];
       erasePathRef.current = [];
-      lassoRef.current = [];
-      setLassoPreview([]);
       clearTransientPreview();
       const p1 = touchPointers[0]!;
       const p2 = touchPointers[1]!;
@@ -1010,11 +1139,6 @@ export function InkCanvas() {
       return;
     }
 
-    if (activeTool === 'text') {
-      addTextAt(worldPt.x, worldPt.y, '');
-      return;
-    }
-
     if (activeTool === 'connector') {
       activeDrawPointerIdRef.current = e.pointerId;
       const srcShape = findTargetShapeForPort(worldPt);
@@ -1043,10 +1167,10 @@ export function InkCanvas() {
       return;
     }
 
+    // Square/Rectangular Lasso selection box
     if (activeTool === 'lasso') {
       activeDrawPointerIdRef.current = e.pointerId;
-      lassoRef.current = [worldPt];
-      setLassoPreview([worldPt]);
+      setMarqueeDraft({ start: worldPt, end: worldPt });
       return;
     }
 
@@ -1072,6 +1196,26 @@ export function InkCanvas() {
     }
 
     if (activeTool === 'select') {
+      // 1. Check corner/edge resize handles FIRST for direct box resizing!
+      if (resizableElement && resizableBox) {
+        const handleHitRadius = 11 / camera.zoom;
+        const hitHandle = resizeHandles.find(
+          (h) => Math.hypot(h.x - worldPt.x, h.y - worldPt.y) <= handleHitRadius,
+        );
+        if (hitHandle) {
+          activeDrawPointerIdRef.current = e.pointerId;
+          resizeDragRef.current = {
+            elementId: resizableElement.id,
+            handle: hitHandle.id,
+            startPointer: worldPt,
+            startRect: resizableBox,
+          };
+          setResizePreview({ elementId: resizableElement.id, rect: resizableBox });
+          return;
+        }
+      }
+
+      // 2. Hit-test canvas elements
       const hit = hitTestTopElement(worldPt);
       if (hit) {
         if (e.detail >= 2 && hit.type === 'text' && !hit.locked) {
@@ -1151,6 +1295,33 @@ export function InkCanvas() {
 
     const worldPt = screenToWorld(screenPt, camera);
 
+    // Active corner/edge resize dragging
+    if (resizeDragRef.current && activeDrawPointerIdRef.current === e.pointerId) {
+      const { elementId, handle, startPointer, startRect } = resizeDragRef.current;
+      let dx = worldPt.x - startPointer.x;
+      let dy = worldPt.y - startPointer.y;
+      if (snapToGrid) {
+        dx = snapValueToGrid(dx, 8);
+        dy = snapValueToGrid(dy, 8);
+      }
+      setResizePreview({
+        elementId,
+        rect: computeResizedRect(startRect, handle, dx, dy, 24),
+      });
+      return;
+    }
+
+    // Hover cursor feedback over corner/edge resize handles
+    if (activeTool === 'select' && !dragSelectStartRef.current && !marqueeDraft && resizeHandles.length > 0) {
+      const hitRadius = 11 / camera.zoom;
+      const hovered = resizeHandles.find(
+        (h) => Math.hypot(h.x - worldPt.x, h.y - worldPt.y) <= hitRadius,
+      );
+      setHoverResizeCursor(hovered ? hovered.cursor : null);
+    } else if (hoverResizeCursor) {
+      setHoverResizeCursor(null);
+    }
+
     if (activeTool === 'laser' && activeDrawPointerIdRef.current === e.pointerId) {
       setLaserTrail((prev) => [...prev.slice(-28), worldPt]);
       return;
@@ -1166,14 +1337,8 @@ export function InkCanvas() {
       return;
     }
 
-    if (activeTool === 'select' && activeDrawPointerIdRef.current === e.pointerId && marqueeDraft) {
+    if ((activeTool === 'select' || activeTool === 'lasso') && activeDrawPointerIdRef.current === e.pointerId && marqueeDraft) {
       setMarqueeDraft({ ...marqueeDraft, end: worldPt });
-      return;
-    }
-
-    if (activeTool === 'lasso' && activeDrawPointerIdRef.current === e.pointerId) {
-      lassoRef.current.push(worldPt);
-      setLassoPreview([...lassoRef.current]);
       return;
     }
 
@@ -1243,7 +1408,14 @@ export function InkCanvas() {
     if (activeDrawPointerIdRef.current === pointerId) {
       activeDrawPointerIdRef.current = null;
 
-      if (activeTool === 'pen' || activeTool === 'highlighter') {
+      if (resizeDragRef.current) {
+        const preview = resizePreview;
+        resizeDragRef.current = null;
+        setResizePreview(null);
+        if (!cancelled && preview) {
+          resizeElement(preview.elementId, preview.rect);
+        }
+      } else if (activeTool === 'pen' || activeTool === 'highlighter') {
         const rawPoints = drawPointsRef.current;
         drawPointsRef.current = [];
         clearTransientPreview();
@@ -1256,12 +1428,7 @@ export function InkCanvas() {
         const path = erasePathRef.current;
         erasePathRef.current = [];
         if (!cancelled && path.length > 0) applyErasePath(path);
-      } else if (activeTool === 'lasso') {
-        const poly = lassoRef.current;
-        lassoRef.current = [];
-        setLassoPreview([]);
-        if (!cancelled && poly.length >= 3) selectByLasso(poly);
-      } else if (activeTool === 'select' && marqueeDraft) {
+      } else if ((activeTool === 'select' || activeTool === 'lasso') && marqueeDraft) {
         const m = marqueeDraft;
         setMarqueeDraft(null);
         if (!cancelled) {
@@ -1387,8 +1554,12 @@ export function InkCanvas() {
       data-testid="ink-canvas-surface"
       role="application"
       aria-label="Interactive drawing canvas"
-      className={`relative h-full w-full select-none overflow-hidden ${cursorClass}`}
-      style={{ touchAction: 'none', backgroundColor: outerBg }}
+      className={`relative h-full w-full select-none overflow-hidden ${hoverResizeCursor ? '' : cursorClass}`}
+      style={{
+        touchAction: 'none',
+        backgroundColor: outerBg,
+        cursor: hoverResizeCursor ?? undefined,
+      }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={(e) => finishPointerInteraction(e.pointerId, false)}
@@ -1428,11 +1599,26 @@ export function InkCanvas() {
 
         {/* Layer 1: Committed Frames, Shapes, Connectors, Strokes, Text, Images */}
         <Layer listening={false}>
-          {visibleElements.map((el) => {
+          {visibleElements.map((rawEl) => {
+            const el =
+              resizePreview && resizePreview.elementId === rawEl.id
+                ? {
+                    ...rawEl,
+                    transform: {
+                      ...rawEl.transform,
+                      x: resizePreview.rect.x,
+                      y: resizePreview.rect.y,
+                      width: resizePreview.rect.width,
+                      height: resizePreview.rect.height,
+                    },
+                  }
+                : rawEl;
             const isSel = selectedSet.has(el.id);
+            const effectiveDrag =
+              resizePreview && resizePreview.elementId === el.id ? null : dragOffset;
             if (el.type === 'frame') {
               return (
-                <FrameElementNode key={el.id} el={el} selected={isSel} dragOffset={dragOffset} />
+                <FrameElementNode key={el.id} el={el} selected={isSel} dragOffset={effectiveDrag} />
               );
             }
             if (el.type === 'stroke') {
@@ -1441,7 +1627,7 @@ export function InkCanvas() {
                   key={el.id}
                   stroke={el}
                   selected={isSel}
-                  dragOffset={dragOffset}
+                  dragOffset={effectiveDrag}
                 />
               );
             }
@@ -1452,13 +1638,13 @@ export function InkCanvas() {
                   el={el}
                   selected={isSel}
                   hiddenForEdit={el.id === editingTextId}
-                  dragOffset={dragOffset}
+                  dragOffset={effectiveDrag}
                 />
               );
             }
             if (el.type === 'image') {
               return (
-                <AssetImageNode key={el.id} el={el} selected={isSel} dragOffset={dragOffset} />
+                <AssetImageNode key={el.id} el={el} selected={isSel} dragOffset={effectiveDrag} />
               );
             }
             if (el.type === 'shape') {
@@ -1467,7 +1653,7 @@ export function InkCanvas() {
                   key={el.id}
                   el={el}
                   selected={isSel}
-                  dragOffset={dragOffset}
+                  dragOffset={effectiveDrag}
                   showPorts={activeTool === 'connector'}
                 />
               );
@@ -1488,7 +1674,7 @@ export function InkCanvas() {
                   key={el.id}
                   el={el}
                   selected={isSel}
-                  dragOffset={dragOffset}
+                  dragOffset={effectiveDrag}
                 />
               );
             }
@@ -1496,7 +1682,7 @@ export function InkCanvas() {
           })}
         </Layer>
 
-        {/* Layer 2: Transient Live Ink, Marquee, Snap Guides, Connector Draft, ELK Preview */}
+        {/* Layer 2: Transient Live Ink, Corner Resize Handles, Square Lasso/Marquee, Snap Guides */}
         <Layer ref={liveLayerRef} listening={false}>
           <Path
             ref={liveStrokePathRef}
@@ -1506,26 +1692,35 @@ export function InkCanvas() {
             listening={false}
             perfectDrawEnabled={false}
           />
-          {lassoPreview.length >= 2 && (
-            <Line
-              points={lassoPreview.flatMap((p) => [p.x, p.y])}
-              stroke="#60a5fa"
-              strokeWidth={1.5 / camera.zoom}
-              dash={[6 / camera.zoom, 4 / camera.zoom]}
-              fill="rgba(59, 130, 246, 0.1)"
-              closed
-              listening={false}
-            />
-          )}
+          {resizableBox &&
+            activeTool === 'select' &&
+            resizeHandles.map((h) => {
+              const hs = 9 / camera.zoom;
+              return (
+                <Rect
+                  key={`rh-${h.id}`}
+                  x={h.x - hs / 2}
+                  y={h.y - hs / 2}
+                  width={hs}
+                  height={hs}
+                  fill="#ffffff"
+                  stroke="#2563eb"
+                  strokeWidth={1.6 / camera.zoom}
+                  cornerRadius={2 / camera.zoom}
+                  listening={false}
+                />
+              );
+            })}
           {marqueeDraft && (
             <Rect
               x={Math.min(marqueeDraft.start.x, marqueeDraft.end.x)}
               y={Math.min(marqueeDraft.start.y, marqueeDraft.end.y)}
               width={Math.abs(marqueeDraft.end.x - marqueeDraft.start.x)}
               height={Math.abs(marqueeDraft.end.y - marqueeDraft.start.y)}
-              stroke="#3b82f6"
+              stroke="#60a5fa"
               strokeWidth={1.5 / camera.zoom}
-              fill="rgba(59, 130, 246, 0.12)"
+              dash={[6 / camera.zoom, 4 / camera.zoom]}
+              fill="rgba(59, 130, 246, 0.14)"
               listening={false}
             />
           )}
@@ -1630,29 +1825,45 @@ export function InkCanvas() {
       {/* Inline Text Editor Overlay */}
       {editingTextEl && textEditorScreenPos && (
         <textarea
-          autoFocus
+          ref={textAreaRef}
           aria-label="Edit canvas text"
           data-testid="canvas-text-editor"
-          defaultValue={editingTextEl.content}
-          onBlur={(e) => {
-            const val = e.target.value.trim();
-            if (val) updateTextContent(editingTextEl.id, e.target.value);
+          placeholder="Type text... (Ctrl+Enter or click outside to finish)"
+          value={textDraft}
+          onChange={(e) => setTextDraft(e.target.value)}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onBlur={() => {
+            if (textDraft.trim()) {
+              updateTextContent(editingTextEl.id, textDraft);
+            } else {
+              discardEmptyText(editingTextEl.id);
+            }
             setEditingTextId(null);
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') setEditingTextId(null);
+            e.stopPropagation();
+            if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+              e.preventDefault();
+              if (textDraft.trim()) {
+                updateTextContent(editingTextEl.id, textDraft);
+              } else {
+                discardEmptyText(editingTextEl.id);
+              }
+              setEditingTextId(null);
+            }
           }}
           style={{
             position: 'absolute',
             left: textEditorScreenPos.x,
             top: textEditorScreenPos.y,
-            width: Math.max(180, editingTextEl.transform.width * camera.zoom),
-            minHeight: Math.max(40, editingTextEl.transform.height * camera.zoom),
+            width: Math.max(220, editingTextEl.transform.width * camera.zoom),
+            minHeight: Math.max(44, editingTextEl.transform.height * camera.zoom),
             fontSize: `${editingTextEl.fontSize * camera.zoom}px`,
             color: editingTextEl.style.strokeColor,
             lineHeight: editingTextEl.lineHeight,
           }}
-          className="z-30 resize rounded border border-[var(--accent-primary)] bg-black/70 p-1.5 font-sans outline-none"
+          className="z-30 resize rounded-md border-2 border-[var(--accent-primary)] bg-[#121316]/90 p-2 font-sans text-white placeholder-white/40 shadow-lg outline-none"
         />
       )}
 

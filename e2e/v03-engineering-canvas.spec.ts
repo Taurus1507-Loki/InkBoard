@@ -44,6 +44,26 @@ test.describe('V0.3 Engineering Canvas Gate', () => {
     await expect(page.getByRole('button', { name: /Download SVG/i })).toBeVisible();
     await page.getByRole('button', { name: 'Cancel' }).click();
 
+    // 7. Verify Text tool (T) focuses inline editor, commits text cleanly, and Draw (D) defaults to Ballpoint
+    await page.getByRole('button', { name: 'Text' }).click();
+    const surface = page.getByTestId('ink-canvas-surface');
+    const box = await surface.boundingBox();
+    await page.mouse.click(box!.x + 180, box!.y + 420);
+    const editor = page.getByTestId('canvas-text-editor');
+    await expect(editor).toBeVisible();
+    await expect(editor).toBeFocused();
+    await editor.fill('Hello InkBoard Text');
+    await editor.press('Control+Enter');
+    await expect(editor).toHaveCount(0);
+    await expect(page.getByTestId('element-count')).toHaveText('12 strokes');
+
+    // Freehand Draw (D) defaults to Ballpoint preset
+    await page.getByRole('button', { name: 'Freehand Draw' }).click();
+    await expect(page.getByRole('button', { name: 'Ballpoint', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
     expect(errors).toEqual([]);
   });
 });

@@ -227,6 +227,11 @@ interface CanvasEditorState {
   commitStroke: (points: StrokePoint[], usedPressure: boolean) => void;
   addTextAt: (x: number, y: number, initialText?: string) => string | null;
   updateTextContent: (elementId: string, content: string) => void;
+  discardEmptyText: (elementId: string) => void;
+  resizeElement: (
+    elementId: string,
+    nextBox: { x: number; y: number; width: number; height: number },
+  ) => void;
   addImageFile: (file: File, worldPos?: Point2D) => Promise<void>;
   addBasicShape: (
     kind: ShapeKind,
@@ -524,7 +529,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       });
       return;
     }
-    if (tool === 'pen' && get().inkPreset === 'highlighter') {
+    if (tool === 'pen') {
       const cfg = INK_PRESETS.ballpoint;
       set({
         activeTool: 'pen',
@@ -532,6 +537,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
         inkSize: cfg.defaultSize,
         inkOpacity: cfg.defaultOpacity,
         inkSmoothing: cfg.smoothing,
+        simulatePressure: cfg.simulatePressure,
         selectedIds: [],
         editingTextId: null,
         rightInspectorOpen: false,
@@ -989,15 +995,88 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       | undefined;
     if (!target || target.content === content) return;
     const lines = content.split('\n');
-    const estimatedHeight = Math.max(32, lines.length * target.fontSize * target.lineHeight + 12);
+    const longestLine = Math.max(...lines.map((l) => l.length), 8);
+    const estimatedWidth = Math.max(target.transform.width, Math.min(680, longestLine * target.fontSize * 0.62 + 24));
+    const estimatedHeight = Math.max(36, lines.length * target.fontSize * target.lineHeight + 16);
     const updated: TextElement = {
       ...target,
       content,
-      transform: { ...target.transform, height: estimatedHeight },
+      transform: { ...target.transform, width: estimatedWidth, height: estimatedHeight },
       updatedAt: Date.now(),
     };
     executeSceneCommand(
       createReplaceElementsCommand(createId(), activePageId, [target], [updated], 'Edit text'),
+      get,
+      set,
+    );
+  },
+
+  discardEmptyText: (elementId) => {
+    const { activePageId, elements } = get();
+    if (!activePageId) return;
+    const target = elements.find((el) => el.id === elementId && el.type === 'text') as
+      | TextElement
+      | undefined;
+    if (!target || target.content.trim().length > 0) return;
+    executeSceneCommand(
+      createRemoveElementsCommand(createId(), activePageId, [target], 'Remove empty text'),
+      get,
+      set,
+    );
+    set({ selectedIds: [], editingTextId: null });
+  },
+
+  resizeElement: (elementId, nextBox) => {
+    const { activePageId, elements } = get();
+    if (!activePageId) return;
+    const target = elements.find((el) => el.id === elementId && !el.locked);
+    if (!target) return;
+    const now = Date.now();
+    const safeW = Math.max(24, nextBox.width);
+    const safeH = Math.max(20, nextBox.height);
+
+    let updated: CanvasElement;
+    if (target.type === 'stroke') {
+      const oldW = Math.max(1, target.bbox[2] - target.bbox[0]);
+      const oldH = Math.max(1, target.bbox[3] - target.bbox[1]);
+      const sx = safeW / oldW;
+      const sy = safeH / oldH;
+      const nextPoints: StrokePoint[] = target.points.map((p) => [
+        nextBox.x + (p[0] - target.bbox[0]) * sx,
+        nextBox.y + (p[1] - target.bbox[1]) * sy,
+        p[2],
+        p[3],
+      ]);
+      const bbox = computePointsBBox(nextPoints, target.strokeOptions.size / 2);
+      updated = {
+        ...target,
+        points: nextPoints,
+        bbox,
+        transform: {
+          ...target.transform,
+          x: bbox[0],
+          y: bbox[1],
+          width: Math.max(1, bbox[2] - bbox[0]),
+          height: Math.max(1, bbox[3] - bbox[1]),
+        },
+        updatedAt: now,
+      };
+    } else {
+      updated = {
+        ...target,
+        transform: {
+          ...target.transform,
+          x: nextBox.x,
+          y: nextBox.y,
+          width: safeW,
+          height: safeH,
+        },
+        updatedAt: now,
+      };
+    }
+
+    executeSceneCommand(
+      createReplaceElementsCommand(createId(), activePageId, [target], [updated], 'Resize element'),
       get,
       set,
     );

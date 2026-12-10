@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
+  BoxSelect,
   Check,
-  Circle as CircleIcon,
   Code2,
   Columns2,
   Copy,
@@ -17,7 +17,6 @@ import {
   Home,
   Image as ImageIcon,
   Keyboard,
-  Lasso,
   Lock,
   Maximize2,
   Minus,
@@ -34,11 +33,9 @@ import {
   RotateCw,
   SlidersHorizontal,
   Sparkles,
-  Square,
   Star,
   Sun,
   Trash2,
-  Type,
   Undo2,
   Unlock,
   Video,
@@ -254,8 +251,11 @@ export function EditorWorkspace() {
           case 'v':
             setActiveTool('select');
             break;
-          case 'l':
+          case 'b':
             setActiveTool('lasso');
+            break;
+          case 'l':
+            setActiveTool('line');
             break;
           case 'h':
             setActiveTool('hand');
@@ -540,23 +540,20 @@ export function EditorWorkspace() {
             </button>
           </div>
 
-          {/* Center: Notebook & Drawing Tools */}
+          {/* Center: Notebook & Ink Tools (Deduplicated from left Diagram Rail; zero overflow) */}
           <div
             role="toolbar"
             aria-label="Primary drawing tools"
-            className="flex items-center gap-0.5 overflow-x-auto rounded-lg bg-black/15 p-1"
+            className="flex items-center gap-0.5 rounded-lg bg-black/15 p-1"
           >
             {(
               [
                 { id: 'select', label: 'Select (V)', icon: MousePointer2 },
-                { id: 'lasso', label: 'Lasso (L)', icon: Lasso },
+                { id: 'lasso', label: 'Square Selection / Lasso (B)', icon: BoxSelect },
                 { id: 'hand', label: 'Pan (H)', icon: Hand },
-                { id: 'pen', label: 'Pen (P)', icon: PenTool },
+                { id: 'pen', label: 'Pen · Ballpoint (P/D)', icon: PenTool },
                 { id: 'highlighter', label: 'Highlighter (M)', icon: Highlighter },
                 { id: 'eraser', label: 'Eraser (E)', icon: Eraser },
-                { id: 'text', label: 'Text (T)', icon: Type },
-                { id: 'rect', label: 'Rectangle (R)', icon: Square },
-                { id: 'ellipse', label: 'Ellipse (O)', icon: CircleIcon },
                 { id: 'laser', label: 'Laser Pointer', icon: Radio },
               ] as const
             ).map((tool) => {
@@ -1226,22 +1223,6 @@ export function EditorWorkspace() {
               <div className="h-4 w-px bg-[var(--border-subtle)]" />
               <button
                 type="button"
-                onClick={() => transformSelected(0.9, 0.9, 0)}
-                aria-label="Scale down selection"
-                className="rounded px-1.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
-              >
-                -10%
-              </button>
-              <button
-                type="button"
-                onClick={() => transformSelected(1.1, 1.1, 0)}
-                aria-label="Scale up selection"
-                className="rounded px-1.5 py-1 text-xs text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]"
-              >
-                +10%
-              </button>
-              <button
-                type="button"
                 onClick={() => transformSelected(1, 1, -15)}
                 aria-label="Rotate left 15 degrees"
                 className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
@@ -1630,10 +1611,10 @@ export function EditorWorkspace() {
               <dd className="text-[var(--text-secondary)]">Highlighter</dd>
               <dt className="font-mono text-[var(--text-primary)]">E</dt>
               <dd className="text-[var(--text-secondary)]">Eraser (Partial / Whole)</dd>
-              <dt className="font-mono text-[var(--text-primary)]">V / L</dt>
-              <dd className="text-[var(--text-secondary)]">Select / Lasso Select</dd>
-              <dt className="font-mono text-[var(--text-primary)]">T / R / O</dt>
-              <dd className="text-[var(--text-secondary)]">Text / Rectangle / Ellipse</dd>
+              <dt className="font-mono text-[var(--text-primary)]">V / B</dt>
+              <dd className="text-[var(--text-secondary)]">Select / Square Lasso</dd>
+              <dt className="font-mono text-[var(--text-primary)]">T / R / O / A / L / F</dt>
+              <dd className="text-[var(--text-secondary)]">Text / Shapes / Ellipse / Arrow / Line / Frame</dd>
               <dt className="font-mono text-[var(--text-primary)]">H / Space (hold)</dt>
               <dd className="text-[var(--text-secondary)]">Pan canvas</dd>
               <dt className="font-mono text-[var(--text-primary)]">Shift (while drawing)</dt>

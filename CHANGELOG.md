@@ -3,6 +3,15 @@
 All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), aligned with the versioned roadmap in [`ROADMAP.md`](ROADMAP.md).
 
+## [0.5.1] — UX Polish from Live Testing (2026-12-10)
+
+### Fixed & Improved
+- **Text Tool (`T`)**: Fixed pointer-capture focus interruption so clicking with `T` reliably focuses the inline text editor, isolates typing from canvas shortcuts, commits on blur/`Ctrl+Enter`, and cleans up empty cancelled text boxes.
+- **Direct Corner & Edge Resize Handles**: Added live 8-point corner/edge drag resize handles (`nw`, `n`, `ne`, `e`, `se`, `s`, `sw`, `w`) directly on selected shapes, text, frames, images, code diagrams, and strokes (with live connector tracking & undoable commit), removing the `-10%`/`+10%` buttons.
+- **Ballpoint Default for Freehand Draw (`D`/`P`)**: Selecting Freehand Draw now defaults cleanly to the Ballpoint ink preset.
+- **Deduplicated Top Toolbar**: Removed redundant Rectangle, Ellipse, and Text icons from the top blue bar (they live on the floating left Diagram Rail) and eliminated horizontal toolbar scroll overflow.
+- **Square Lasso Selection**: Switched Lasso to a crisp dashed-square icon (`BoxSelect`) and rectangular box selection drag.
+
 ## [0.5.0] — V0.5: Offline PWA Release, Backups, Migrations & Benchmarks (2026-12-10)
 
 ### Added
