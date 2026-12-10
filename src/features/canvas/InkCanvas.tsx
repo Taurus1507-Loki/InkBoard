@@ -528,15 +528,27 @@ const ConnectorElementNode = React.memo(function ConnectorElementNode({
   el,
   elementsById,
   selected,
+  dragOffset,
   lightCanvas,
 }: {
   el: ConnectorElement;
   elementsById: Map<string, CanvasElement>;
   selected: boolean;
+  dragOffset: Point2D | null;
   lightCanvas: boolean;
 }) {
-  const { start, end } = resolveConnectorEndpoints(el, elementsById);
-  const pts = computeConnectorPoints(start, end, el.routing, el.waypoints);
+  const resolved = resolveConnectorEndpoints(el, elementsById);
+  const dx = selected && !el.locked && dragOffset ? dragOffset.x : 0;
+  const dy = selected && !el.locked && dragOffset ? dragOffset.y : 0;
+  const start = el.startBinding.elementId
+    ? resolved.start
+    : { x: resolved.start.x + dx, y: resolved.start.y + dy };
+  const end = el.endBinding.elementId
+    ? resolved.end
+    : { x: resolved.end.x + dx, y: resolved.end.y + dy };
+  const waypoints =
+    dx || dy ? el.waypoints.map((pt) => ({ x: pt.x + dx, y: pt.y + dy })) : el.waypoints;
+  const pts = computeConnectorPoints(start, end, el.routing, waypoints);
   const flatPts = pts.flatMap((p) => [p.x, p.y]);
   const mid = pts[Math.floor(pts.length / 2)] ?? {
     x: (start.x + end.x) / 2,
@@ -1840,6 +1852,7 @@ export function InkCanvas() {
                   el={el}
                   elementsById={liveElementsById}
                   selected={isSel}
+                  dragOffset={effectiveDrag}
                   lightCanvas={lightCanvas}
                 />
               );

@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
-import { isElementInsideLasso, isPointInPolygon } from '@/core/geometry';
+import {
+  doesConnectorIntersectBox,
+  getElementBBox,
+  isElementInsideLasso,
+  isPointInPolygon,
+} from '@/core/geometry';
 import { exportElementsToSvg, exportNotebookToPdfBytes } from '@/export/exportService';
 import {
   CURRENT_SCHEMA_VERSION,
   createId,
+  type ConnectorElement,
   type Page,
   type StrokeElement,
   type TextElement,
@@ -46,6 +52,50 @@ describe('V0.2 Lasso selection & Export pipeline', () => {
     };
 
     expect(isElementInsideLasso(strokeInside, square)).toBe(true);
+  });
+
+  it('selects free lines and arrows with square lasso marquee and polygon lasso', () => {
+    const now = Date.now();
+    const diagArrow: ConnectorElement = {
+      id: createId(),
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileId: 'f1',
+      pageId: 'p1',
+      parentId: null,
+      type: 'connector',
+      routing: 'straight',
+      startBinding: { elementId: null, portId: null, fallbackPoint: { x: 100, y: 100 } },
+      endBinding: { elementId: null, portId: null, fallbackPoint: { x: 300, y: 300 } },
+      waypoints: [],
+      startArrow: 'none',
+      endArrow: 'arrow',
+      label: '',
+      zIndex: 2,
+      locked: false,
+      visible: true,
+      transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0, scaleX: 1, scaleY: 1 },
+      style: { strokeColor: '#f8fafc', fillColor: 'transparent', strokeWidth: 2.5, opacity: 1 },
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    // Enclosing square lasso around the arrow
+    expect(doesConnectorIntersectBox(diagArrow, [80, 80, 320, 320])).toBe(true);
+    // Partial crossing across the middle of the diagonal line
+    expect(doesConnectorIntersectBox(diagArrow, [180, 180, 220, 220])).toBe(true);
+    // Non-overlapping corner of the diagonal's bounding box must NOT match
+    expect(doesConnectorIntersectBox(diagArrow, [260, 100, 300, 140])).toBe(false);
+    // Real bbox reflects endpoints rather than (0,0,1,1)
+    expect(getElementBBox(diagArrow)).toEqual([100, 100, 300, 300]);
+    // Polygon lasso also matches
+    expect(
+      isElementInsideLasso(diagArrow, [
+        { x: 90, y: 90 },
+        { x: 310, y: 90 },
+        { x: 310, y: 310 },
+        { x: 90, y: 310 },
+      ]),
+    ).toBe(true);
   });
 
   it('exports vector SVG retaining stroke paths and text', () => {

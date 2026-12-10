@@ -32,6 +32,7 @@ import {
   computeAlignedDeltas,
   computeDistributedDeltas,
   computePointsBBox,
+  doesConnectorIntersectBox,
   getElementBBox,
   isElementInsideLasso,
   resolveAdaptiveColor,
@@ -393,6 +394,36 @@ function cloneElementsWithOffset(
           width: Math.max(1, bbox[2] - bbox[0]),
           height: Math.max(1, bbox[3] - bbox[1]),
         },
+        createdAt: now,
+        updatedAt: now,
+      };
+    }
+    if (el.type === 'connector') {
+      return {
+        ...el,
+        id: newId,
+        pageId: targetPageId,
+        parentId: null,
+        locked: false,
+        zIndex: maxZ,
+        startBinding: {
+          elementId: null,
+          portId: null,
+          fallbackPoint: {
+            x: el.startBinding.fallbackPoint.x + offset,
+            y: el.startBinding.fallbackPoint.y + offset,
+          },
+        },
+        endBinding: {
+          elementId: null,
+          portId: null,
+          fallbackPoint: {
+            x: el.endBinding.fallbackPoint.x + offset,
+            y: el.endBinding.fallbackPoint.y + offset,
+          },
+        },
+        waypoints: el.waypoints.map((pt) => ({ x: pt.x + offset, y: pt.y + offset })),
+        transform: { ...el.transform, x: el.transform.x + offset, y: el.transform.y + offset },
         createdAt: now,
         updatedAt: now,
       };
@@ -1263,6 +1294,10 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     if (!file || !activePageId) return null;
     const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
     const now = Date.now();
+    const minX = Math.min(startBinding.fallbackPoint.x, endBinding.fallbackPoint.x);
+    const minY = Math.min(startBinding.fallbackPoint.y, endBinding.fallbackPoint.y);
+    const width = Math.max(1, Math.abs(endBinding.fallbackPoint.x - startBinding.fallbackPoint.x));
+    const height = Math.max(1, Math.abs(endBinding.fallbackPoint.y - startBinding.fallbackPoint.y));
     const conn: ConnectorElement = {
       id: createId(),
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1280,7 +1315,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       zIndex: maxZ + 1,
       locked: false,
       visible: true,
-      transform: { x: 0, y: 0, width: 1, height: 1, rotation: 0, scaleX: 1, scaleY: 1 },
+      transform: { x: minX, y: minY, width, height, rotation: 0, scaleX: 1, scaleY: 1 },
       style: { strokeColor: inkColor, fillColor: 'transparent', strokeWidth: 2.5, opacity: 1 },
       createdAt: now,
       updatedAt: now,
@@ -1668,23 +1703,32 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   selectByLasso: (polygon) => {
     const { activePageId, elements } = get();
     if (!activePageId || polygon.length < 3) return;
-    const hitIds = elements
-      .filter((el) => el.pageId === activePageId && el.visible && isElementInsideLasso(el, polygon))
+    const pageEls = elements.filter((el) => el.pageId === activePageId && el.visible);
+    const elementsById = new Map(pageEls.map((el) => [el.id, el]));
+    const hitIds = pageEls
+      .filter((el) => isElementInsideLasso(el, polygon, elementsById))
       .map((el) => el.id);
     set({ selectedIds: hitIds, activeTool: hitIds.length > 0 ? 'select' : 'lasso' });
   },
 
   selectByMarquee: (box) => {
-    const { activePageId, elements } = get();
+    const { activePageId, elements, activeTool } = get();
     if (!activePageId) return;
-    const hitIds = elements
+    const pageEls = elements.filter((el) => el.pageId === activePageId && el.visible);
+    const elementsById = new Map(pageEls.map((el) => [el.id, el]));
+    const hitIds = pageEls
       .filter((el) => {
-        if (el.pageId !== activePageId || !el.visible || el.type === 'connector') return false;
+        if (el.type === 'connector') {
+          return doesConnectorIntersectBox(el, box, elementsById);
+        }
         const b = getElementBBox(el);
         return b[0] <= box[2] && b[2] >= box[0] && b[1] <= box[3] && b[3] >= box[1];
       })
       .map((el) => el.id);
-    set({ selectedIds: hitIds });
+    set({
+      selectedIds: hitIds,
+      activeTool: activeTool === 'lasso' && hitIds.length > 0 ? 'select' : activeTool,
+    });
   },
 
   applyErasePath: (worldPath) => {
