@@ -57,6 +57,8 @@ import { getAssetBlob } from '@/storage/local/assetRepository';
 import { renderPdfPageToDataUrl } from '@/features/notebooks/pdfService';
 import { useCanvasStore } from './canvasStore';
 import { registerActiveTextDraftBridge } from './textEditorBridge';
+import { RadialToolMeter } from './RadialToolMeter';
+import { RADIAL_SLICES, computeRadialSliceIndex } from './radialMenuConfig';
 
 function useHtmlImage(src: string | null): HTMLImageElement | null {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
@@ -825,6 +827,18 @@ export function InkCanvas() {
   const [laserTrail, setLaserTrail] = useState<Point2D[]>([]);
   const [spotlightPos, setSpotlightPos] = useState<Point2D | null>(null);
   const [pdfDataUrl, setPdfDataUrl] = useState<string | null>(null);
+  const [radialMenu, setRadialMenu] = useState<{
+    pointerId: number;
+    anchorScreen: Point2D;
+    currentScreen: Point2D;
+    anchorWorld: Point2D;
+  } | null>(null);
+  const radialMenuRef = useRef<{
+    pointerId: number;
+    anchorScreen: Point2D;
+    currentScreen: Point2D;
+    anchorWorld: Point2D;
+  } | null>(null);
 
   const theme = useThemeStore((s) => s.theme);
   const pages = useCanvasStore((s) => s.pages);
@@ -850,6 +864,7 @@ export function InkCanvas() {
 
   const setCamera = useCanvasStore((s) => s.setCamera);
   const setStoreStageSize = useCanvasStore((s) => s.setStageSize);
+  const setActiveTool = useCanvasStore((s) => s.setActiveTool);
   const setSelectedIds = useCanvasStore((s) => s.setSelectedIds);
   const setEditingTextId = useCanvasStore((s) => s.setEditingTextId);
   const openCodeDiagramModal = useCanvasStore((s) => s.openCodeDiagramModal);
@@ -867,6 +882,9 @@ export function InkCanvas() {
   const selectByMarquee = useCanvasStore((s) => s.selectByMarquee);
   const applyErasePath = useCanvasStore((s) => s.applyErasePath);
   const moveSelected = useCanvasStore((s) => s.moveSelected);
+  const pasteClipboard = useCanvasStore((s) => s.pasteClipboard);
+  const undo = useCanvasStore((s) => s.undo);
+  const showToast = useCanvasStore((s) => s.showToast);
 
   const activePage = useMemo(
     () => pages.find((p) => p.id === activePageId) ?? null,
@@ -1145,6 +1163,11 @@ export function InkCanvas() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Escape' && radialMenuRef.current) {
+        radialMenuRef.current = null;
+        setRadialMenu(null);
+        return;
+      }
       if (e.code === 'Space') setSpacePressed(true);
       if (e.key === 'Shift') setShiftPressed(true);
       if (e.key === 'Enter' && selectedIds.length === 1 && !editingTextId) {
@@ -1271,6 +1294,25 @@ export function InkCanvas() {
           return;
         }
       }
+    }
+
+    // Right-click & hold opens the Radial Tool Meter right under the cursor!
+    if (e.button === 2 && e.pointerType === 'mouse') {
+      e.preventDefault();
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // Synthetic pointer events
+      }
+      const nextRadial = {
+        pointerId: e.pointerId,
+        anchorScreen: screenPt,
+        currentScreen: screenPt,
+        anchorWorld: screenToWorld(screenPt, camera),
+      };
+      radialMenuRef.current = nextRadial;
+      setRadialMenu(nextRadial);
+      return;
     }
 
     // Handle Text tool BEFORE setPointerCapture so clicking creates/edits & focuses the editor cleanly!
@@ -1510,6 +1552,13 @@ export function InkCanvas() {
     const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
     if (spotlightEnabled) setSpotlightPos(screenPt);
 
+    if (radialMenuRef.current && radialMenuRef.current.pointerId === e.pointerId) {
+      const updated = { ...radialMenuRef.current, currentScreen: screenPt };
+      radialMenuRef.current = updated;
+      setRadialMenu(updated);
+      return;
+    }
+
     if (activePointersRef.current.has(e.pointerId)) {
       activePointersRef.current.set(e.pointerId, {
         x: screenPt.x,
@@ -1688,7 +1737,65 @@ export function InkCanvas() {
     }
   };
 
+  const executeRadialAction = useCallback(
+    (actionId: (typeof RADIAL_SLICES)[number]['id'], anchorWorld: Point2D) => {
+      if (
+        actionId === 'pen' ||
+        actionId === 'text' ||
+        actionId === 'eraser' ||
+        actionId === 'highlighter' ||
+        actionId === 'lasso' ||
+        actionId === 'select'
+      ) {
+        setActiveTool(actionId);
+        return;
+      }
+      if (actionId === 'undo') {
+        undo();
+        return;
+      }
+      if (actionId === 'paste') {
+        if (useCanvasStore.getState().clipboard.length > 0) {
+          pasteClipboard();
+          return;
+        }
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+          void navigator.clipboard
+            .readText()
+            .then((text) => {
+              if (text && text.trim().length > 0) {
+                addTextAt(anchorWorld.x, anchorWorld.y, text, { openEditor: false });
+              } else {
+                showToast('Clipboard is empty — copy text first or press Ctrl+V');
+              }
+            })
+            .catch(() => {
+              showToast('Clipboard access blocked — press Ctrl+V to paste directly');
+            });
+        } else {
+          showToast('Press Ctrl+V to paste text onto the canvas');
+        }
+      }
+    },
+    [addTextAt, pasteClipboard, setActiveTool, showToast, undo],
+  );
+
   const finishPointerInteraction = (pointerId: number, cancelled: boolean) => {
+    if (radialMenuRef.current && radialMenuRef.current.pointerId === pointerId) {
+      const rm = radialMenuRef.current;
+      radialMenuRef.current = null;
+      setRadialMenu(null);
+      if (!cancelled) {
+        const dx = rm.currentScreen.x - rm.anchorScreen.x;
+        const dy = rm.currentScreen.y - rm.anchorScreen.y;
+        const idx = computeRadialSliceIndex(dx, dy, RADIAL_SLICES.length);
+        if (idx !== null) {
+          executeRadialAction(RADIAL_SLICES[idx]!.id, rm.anchorWorld);
+        }
+      }
+      return;
+    }
+
     activePointersRef.current.delete(pointerId);
     if (activePointersRef.current.size < 2) pinchStartRef.current = null;
     if (panStartRef.current && activePointersRef.current.size === 0) panStartRef.current = null;
@@ -1886,6 +1993,11 @@ export function InkCanvas() {
         touchAction: 'none',
         backgroundColor: outerBg,
         cursor: hoverResizeCursor ?? undefined,
+      }}
+      onContextMenu={(e) => {
+        if ((e.target as HTMLElement).tagName !== 'TEXTAREA') {
+          e.preventDefault();
+        }
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -2328,6 +2440,17 @@ export function InkCanvas() {
           />
         );
       })()}
+
+      {/* Right-Click Hold Radial Tool Meter */}
+      {radialMenu && (
+        <RadialToolMeter
+          center={radialMenu.anchorScreen}
+          cursor={radialMenu.currentScreen}
+          stageWidth={stageSize.width}
+          stageHeight={stageSize.height}
+          activeTool={activeTool}
+        />
+      )}
 
       {/* Teaching Mode Spotlight Overlay */}
       {spotlightEnabled && spotlightPos && (

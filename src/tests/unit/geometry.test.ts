@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { RADIAL_SLICES, computeRadialSliceIndex } from '@/features/canvas/radialMenuConfig';
 import {
   INK_PRESETS,
   applyStraightLineConstraint,
@@ -271,5 +272,22 @@ describe('CommandHistory undo/redo transactions', () => {
     expect(applyTextContentTransform('HELLO. WORLD!', 'sentence')).toBe('Hello. World!');
     expect(buildTextDecoration(true, true)).toBe('underline line-through');
     expect(countWords('one two   three\nfour')).toBe(4);
+  });
+
+  it('maps right-click radial meter cursor angles to the 8 tool slices and center cancel zone', () => {
+    // Center dead-zone cancels cleanly
+    expect(computeRadialSliceIndex(5, 5)).toBeNull();
+    // 12 o'clock (up) -> Handwriting (pen)
+    expect(RADIAL_SLICES[computeRadialSliceIndex(0, -60)!]?.id).toBe('pen');
+    // 1:30 (up-right) -> Text
+    expect(RADIAL_SLICES[computeRadialSliceIndex(50, -50)!]?.id).toBe('text');
+    // 3 o'clock (right) -> Eraser
+    expect(RADIAL_SLICES[computeRadialSliceIndex(60, 0)!]?.id).toBe('eraser');
+    // 6 o'clock (down) -> Paste
+    expect(RADIAL_SLICES[computeRadialSliceIndex(0, 60)!]?.id).toBe('paste');
+    // 9 o'clock (left) -> Select
+    expect(RADIAL_SLICES[computeRadialSliceIndex(-60, 0)!]?.id).toBe('select');
+    // 10:30 (up-left) -> Undo
+    expect(RADIAL_SLICES[computeRadialSliceIndex(-50, -50)!]?.id).toBe('undo');
   });
 });
