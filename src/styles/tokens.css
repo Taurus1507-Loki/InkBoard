@@ -1,0 +1,108 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme="dark"] {
+  --bg-app: #121316;
+  --bg-canvas: #1b1c1e;
+  --bg-surface: #1e2025;
+  --bg-surface-elevated: #262930;
+  --bg-surface-hover: #2f333c;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  --text-primary: #f3f4f6;
+  --text-secondary: #a1a7b3;
+  --text-muted: #707785;
+
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-bar-bg: #2558b8;
+  --accent-bar-border: #3b74dc;
+  --accent-bar-text: #ffffff;
+  --accent-soft: rgba(37, 99, 235, 0.18);
+
+  --ink-amber: #f59e0b;
+  --ink-lime: #c6f043;
+  --ink-cream: #fef08a;
+  --ink-sky: #38bdf8;
+  --ink-coral: #fb7185;
+  --ink-white: #f8fafc;
+
+  --status-saved: #22c55e;
+  --status-saving: #f59e0b;
+  --status-error: #ef4444;
+
+  --focus-ring: #60a5fa;
+  --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 9999px;
+
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+
+[data-theme="light"] {
+  --bg-app: #f1f5f9;
+  --bg-canvas: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f8fafc;
+  --bg-surface-hover: #e2e8f0;
+  --border-subtle: rgba(15, 23, 42, 0.1);
+  --border-strong: rgba(15, 23, 42, 0.22);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --accent-primary: #2563eb;
+  --accent-primary-hover: #1d4ed8;
+  --accent-bar-bg: #1d4ed8;
+  --accent-bar-border: #2563eb;
+  --accent-bar-text: #ffffff;
+  --accent-soft: rgba(37, 99, 235, 0.12);
+
+  --ink-amber: #d97706;
+  --ink-lime: #65a30d;
+  --ink-cream: #ca8a04;
+  --ink-sky: #0284c7;
+  --ink-coral: #e11d48;
+  --ink-white: #0f172a;
+
+  --status-saved: #16a34a;
+  --status-saving: #d97706;
+  --status-error: #dc2626;
+
+  --focus-ring: #2563eb;
+  --shadow-float: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-sans);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

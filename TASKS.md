@@ -1,0 +1,51 @@
+# Task Tracker — InkBoard Studio
+
+> **Policy**: Tasks may only be checked `[x]` after implementation AND real verification (tests/browser check).
+
+---
+
+## Pre-Implementation & Planning (Completed for Review)
+- [x] Inspect workspace files, Windows OS, Node/npm, Python, and Git environment
+- [x] Extract complete master specification from `docs/Codex_Notebook_Eraser_Master_Prompt.docx` into `PRODUCT_SPEC.md`
+- [x] Inspect `docs/image.png` (project memory structure reference; noted `docs/reference.jpg` is not yet present)
+- [x] Create permanent project documentation (`AGENTS.md`, `PRODUCT_SPEC.md`, `ARCHITECTURE.md`, `ROADMAP.md`, `TASKS.md`, `CHANGELOG.md`, `README.md`, `TESTING.md`)
+- [x] Configure persistent Antigravity workspace rules (`.agents/rules/project-standards.md` + `AGENTS.md`)
+- [x] Audit planned open-source dependencies & licenses (`docs/DEPENDENCIES_AND_LICENSES.md`)
+- [x] **User approved** sequential execution across roadmap phases with quality gates
+
+---
+
+## Phase 0 — Foundation & Project Setup
+- [x] Initialize Git repository (`git init`) and configure `.gitignore`
+- [x] Install approved Phase 0 + V0.1 dependencies (`react`, `react-dom`, `typescript`, `vite`, `tailwindcss` v3.4 + `postcss`/`autoprefixer`, `@rollup/wasm-node` override per ADR-007, `konva`, `react-konva`, `perfect-freehand`, `zustand`, `dexie`, `zod`, `lucide-react`, `eslint`, `prettier`, `vitest`, `@testing-library/react`, `fake-indexeddb`, `@playwright/test` + Chromium)
+- [x] Scaffold modular directory layout (`src/app`, `src/core/*`, `src/features/*`, `src/storage/*`, `src/ui`, `src/export`, `src/workers`, `src/tests`, `e2e`, `public/templates`)
+- [x] Configure strict TypeScript (`tsconfig.json`), ESLint, Prettier, Tailwind CSS, Vitest, and Playwright
+- [x] Implement design token system (Charcoal Dark default theme with amber/lime ink presets + blue-accent toolbar; Clean Light theme; `prefers-reduced-motion` support)
+- [x] Implement canonical core data models (`src/core/model/`) and Zod validation schemas (`schemaVersion: 1`)
+- [x] Implement basic routed shell (Dashboard & Editor routes with theme switcher and honest empty states)
+- [x] Add GitHub Actions CI workflow (`.github/workflows/ci.yml`)
+- [x] Run Phase 0 gate (`lint`, `typecheck`, `test`, `build`, `test:e2e`), log in `docs/TEST_REPORT.md`, and create Git checkpoint
+
+---
+
+## V0.1 — Drawing MVP
+- [ ] Implement world/screen coordinate transforms, pan/zoom-to-cursor, DPR clamping, and viewport controller (`src/core/geometry/` + `src/features/canvas/`)
+- [ ] Implement Pointer Events pipeline (`setPointerCapture`, `getCoalescedEvents`, `requestAnimationFrame` transient layer, mouse pressure fallback, two-finger pan/zoom, best-effort palm rejection + finger-drawing toggle, `pointercancel` safety)
+- [ ] Implement deterministic `perfect-freehand` ink presets: Ballpoint, Fountain-style, Pencil-style, Marker, Highlighter (color, width, opacity, smoothing, pressure response, straight-line constraint, stroke previews)
+- [ ] Implement color palette (charcoal/amber/lime defaults, custom color picker, recent colors, favorites) and thickness/opacity controls
+- [ ] Implement whole-stroke eraser AND partial stroke eraser (geometric stroke splitting preserving styling)
+- [ ] Implement selection tool (select, move, scale, rotate, duplicate, recolor, lock/unlock, delete)
+- [ ] Implement command transaction engine & bounded undo/redo stack (1 stroke or 1 drag = 1 undo action) + keyboard shortcuts
+- [ ] Implement Dexie/IndexedDB local storage (`src/storage/local/`), debounced autosave with `saving`/`saved`/`error` states, safe-boundary flushes, camera-state separation, and persistent storage request/notice
+- [ ] Write unit tests (transforms, strokes, partial erase, commands, serialization), integration tests (Dexie save/reload), and Playwright E2E tests (mouse + simulated touch draw, erase, undo, zoom, reload persistence)
+- [ ] Verify live in browser agent, record real results in `docs/TEST_REPORT.md`, update docs, create Git checkpoint, and request approval for V0.2
+
+---
+
+## Upcoming Versions (Tracked in Detail Upon Approval)
+- [ ] **V0.2 — Notebook & PDF Annotation** (Dashboard CRUD, workspaces/folders/notebooks/pages, templates, thumbnails, lasso, text/images, PDF.js import & `pdf-lib` export, PNG/SVG/PDF export, teaching/presentation mode)
+- [ ] **V0.3 — Engineering Canvas** (Vector shapes, port-attached connectors, grouping/nesting, layers, snapping/alignment/guides, frames, minimap, engineering icon library, sanitized SVG import, ELK auto-layout worker, 14 manual templates)
+- [ ] **V0.4 — Code Diagrams & Technical Docs** (Lazy CodeMirror + safe Mermaid editor/renderer, Tiptap Markdown workspace, split view, live stable-ID diagram embeds, 8 engineering doc templates, portable Markdown+zip & native bundle export)
+- [ ] **V0.5 — Offline Release** (PWA service worker caching, full workspace backup/restore, schema migrations, performance optimization & real hardware benchmarks, accessibility & security regression audit)
+- [ ] **V1.0 — Cloud Release** (Opt-in Supabase Auth + PostgreSQL RLS + private object storage, workspace roles, revocable share links, optimistic-concurrency sync + conflict recovery, revisions, runbook)
+- [ ] **V1.1+ — Advanced Options** (Yjs CRDT collaboration, anchored comments, Git export, architecture DSL/BPMN/SQL DDL-to-ERD, draw.io/BPMN XML interop, optional Windows desktop packaging)
