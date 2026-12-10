@@ -106,6 +106,114 @@ export type ActiveCanvasTool =
 
 export type EraserMode = 'partial' | 'whole';
 
+export interface SavedInkPresetSettings {
+  size: number;
+  opacity: number;
+  smoothing: number;
+  simulatePressure: boolean;
+}
+
+type InkPresetSettingsMap = Record<InkToolPreset, SavedInkPresetSettings>;
+type PenPreset = Exclude<InkToolPreset, 'highlighter'>;
+
+const TOOL_PREFS_STORAGE_KEY = 'inkboard:tool-prefs:v1';
+
+function buildDefaultInkPresetSettings(): InkPresetSettingsMap {
+  return {
+    ballpoint: {
+      size: INK_PRESETS.ballpoint.defaultSize,
+      opacity: INK_PRESETS.ballpoint.defaultOpacity,
+      smoothing: INK_PRESETS.ballpoint.smoothing,
+      simulatePressure: INK_PRESETS.ballpoint.simulatePressure,
+    },
+    fountain: {
+      size: INK_PRESETS.fountain.defaultSize,
+      opacity: INK_PRESETS.fountain.defaultOpacity,
+      smoothing: INK_PRESETS.fountain.smoothing,
+      simulatePressure: INK_PRESETS.fountain.simulatePressure,
+    },
+    pencil: {
+      size: INK_PRESETS.pencil.defaultSize,
+      opacity: INK_PRESETS.pencil.defaultOpacity,
+      smoothing: INK_PRESETS.pencil.smoothing,
+      simulatePressure: INK_PRESETS.pencil.simulatePressure,
+    },
+    marker: {
+      size: INK_PRESETS.marker.defaultSize,
+      opacity: INK_PRESETS.marker.defaultOpacity,
+      smoothing: INK_PRESETS.marker.smoothing,
+      simulatePressure: INK_PRESETS.marker.simulatePressure,
+    },
+    highlighter: {
+      size: INK_PRESETS.highlighter.defaultSize,
+      opacity: INK_PRESETS.highlighter.defaultOpacity,
+      smoothing: INK_PRESETS.highlighter.smoothing,
+      simulatePressure: INK_PRESETS.highlighter.simulatePressure,
+    },
+  };
+}
+
+interface PersistedToolPrefs {
+  inkPresetSettings: InkPresetSettingsMap;
+  eraserMode: EraserMode;
+  eraserRadius: number;
+}
+
+function loadPersistedToolPrefs(): PersistedToolPrefs {
+  const defaults: PersistedToolPrefs = {
+    inkPresetSettings: buildDefaultInkPresetSettings(),
+    eraserMode: 'partial',
+    eraserRadius: 14,
+  };
+  if (typeof window === 'undefined' || !window.localStorage) return defaults;
+  try {
+    const raw = window.localStorage.getItem(TOOL_PREFS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<PersistedToolPrefs>;
+    const mergedPresets = buildDefaultInkPresetSettings();
+    if (parsed.inkPresetSettings && typeof parsed.inkPresetSettings === 'object') {
+      for (const key of Object.keys(mergedPresets) as InkToolPreset[]) {
+        const entry = parsed.inkPresetSettings[key];
+        if (entry && typeof entry === 'object') {
+          if (typeof entry.size === 'number' && Number.isFinite(entry.size)) {
+            mergedPresets[key].size = Math.max(1, Math.min(64, entry.size));
+          }
+          if (typeof entry.opacity === 'number' && Number.isFinite(entry.opacity)) {
+            mergedPresets[key].opacity = Math.max(0.1, Math.min(1, entry.opacity));
+          }
+          if (typeof entry.smoothing === 'number' && Number.isFinite(entry.smoothing)) {
+            mergedPresets[key].smoothing = Math.max(0, Math.min(1, entry.smoothing));
+          }
+          if (typeof entry.simulatePressure === 'boolean') {
+            mergedPresets[key].simulatePressure = entry.simulatePressure;
+          }
+        }
+      }
+    }
+    return {
+      inkPresetSettings: mergedPresets,
+      eraserMode: parsed.eraserMode === 'whole' ? 'whole' : 'partial',
+      eraserRadius:
+        typeof parsed.eraserRadius === 'number' && Number.isFinite(parsed.eraserRadius)
+          ? Math.max(4, Math.min(60, parsed.eraserRadius))
+          : 14,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function savePersistedToolPrefs(prefs: PersistedToolPrefs) {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(TOOL_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
+const initialToolPrefs = loadPersistedToolPrefs();
+
 const history = new CommandHistory(100);
 let autosave: AutosaveCoordinator | null = null;
 let cameraTimer: ReturnType<typeof setTimeout> | null = null;
@@ -122,6 +230,8 @@ interface CanvasEditorState {
   // Tools & ink styling
   activeTool: ActiveCanvasTool;
   inkPreset: InkToolPreset;
+  lastPenPreset: PenPreset;
+  inkPresetSettings: InkPresetSettingsMap;
   inkColor: string;
   inkSize: number;
   inkOpacity: number;
@@ -495,11 +605,13 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
 
   activeTool: 'pen',
   inkPreset: 'ballpoint',
+  lastPenPreset: 'ballpoint',
+  inkPresetSettings: initialToolPrefs.inkPresetSettings,
   inkColor: '#f8fafc', // Adaptive White on dark canvas / Black on white canvas
-  inkSize: INK_PRESETS.ballpoint.defaultSize,
-  inkOpacity: INK_PRESETS.ballpoint.defaultOpacity,
-  inkSmoothing: INK_PRESETS.ballpoint.smoothing,
-  simulatePressure: true,
+  inkSize: initialToolPrefs.inkPresetSettings.ballpoint.size,
+  inkOpacity: initialToolPrefs.inkPresetSettings.ballpoint.opacity,
+  inkSmoothing: initialToolPrefs.inkPresetSettings.ballpoint.smoothing,
+  simulatePressure: initialToolPrefs.inkPresetSettings.ballpoint.simulatePressure,
   straightLineLock: false,
   recentColors: DEFAULT_INK_SWATCHES.map((s) => s.color),
   favoriteColors: ['#f8fafc', '#ef4444', '#84cc16', '#facc15', '#ec4899'],
@@ -513,8 +625,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   textAlign: 'left',
   textHighlightColor: 'transparent',
 
-  eraserMode: 'partial',
-  eraserRadius: 14,
+  eraserMode: initialToolPrefs.eraserMode,
+  eraserRadius: initialToolPrefs.eraserRadius,
   fingerDrawingEnabled: true,
   showGrid: false,
   snapToGrid: true,
@@ -624,14 +736,16 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   setActiveTool: (tool) => {
     // Auto-hide right inspector when actively switching to handwriting ink tools
     const isHandwriting = tool === 'pen' || tool === 'highlighter' || tool === 'eraser';
+    const { inkPresetSettings, lastPenPreset } = get();
     if (tool === 'highlighter') {
-      const cfg = INK_PRESETS.highlighter;
+      const cfg = inkPresetSettings.highlighter;
       set({
         activeTool: 'highlighter',
         inkPreset: 'highlighter',
-        inkSize: cfg.defaultSize,
-        inkOpacity: cfg.defaultOpacity,
+        inkSize: cfg.size,
+        inkOpacity: cfg.opacity,
         inkSmoothing: cfg.smoothing,
+        simulatePressure: cfg.simulatePressure,
         selectedIds: [],
         editingTextId: null,
         rightInspectorOpen: false,
@@ -639,12 +753,13 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       return;
     }
     if (tool === 'pen') {
-      const cfg = INK_PRESETS.ballpoint;
+      const targetPreset = lastPenPreset;
+      const cfg = inkPresetSettings[targetPreset];
       set({
         activeTool: 'pen',
-        inkPreset: 'ballpoint',
-        inkSize: cfg.defaultSize,
-        inkOpacity: cfg.defaultOpacity,
+        inkPreset: targetPreset,
+        inkSize: cfg.size,
+        inkOpacity: cfg.opacity,
         inkSmoothing: cfg.smoothing,
         simulatePressure: cfg.simulatePressure,
         selectedIds: [],
@@ -662,12 +777,13 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   },
 
   setInkPreset: (preset) => {
-    const cfg = INK_PRESETS[preset];
+    const cfg = get().inkPresetSettings[preset];
     set({
       activeTool: preset === 'highlighter' ? 'highlighter' : 'pen',
       inkPreset: preset,
-      inkSize: cfg.defaultSize,
-      inkOpacity: cfg.defaultOpacity,
+      lastPenPreset: preset === 'highlighter' ? get().lastPenPreset : preset,
+      inkSize: cfg.size,
+      inkOpacity: cfg.opacity,
       inkSmoothing: cfg.smoothing,
       simulatePressure: cfg.simulatePressure,
       selectedIds: [],
@@ -708,13 +824,57 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     });
   },
 
-  setInkSize: (inkSize) => set({ inkSize: Math.max(1, Math.min(64, inkSize)) }),
-  setInkOpacity: (inkOpacity) => set({ inkOpacity: Math.max(0.1, Math.min(1, inkOpacity)) }),
-  setInkSmoothing: (inkSmoothing) => set({ inkSmoothing: Math.max(0, Math.min(1, inkSmoothing)) }),
-  setSimulatePressure: (simulatePressure) => set({ simulatePressure }),
+  setInkSize: (rawSize) => {
+    const size = Math.max(1, Math.min(64, rawSize));
+    const { inkPreset, inkPresetSettings, eraserMode, eraserRadius } = get();
+    const nextSettings: InkPresetSettingsMap = {
+      ...inkPresetSettings,
+      [inkPreset]: { ...inkPresetSettings[inkPreset], size },
+    };
+    set({ inkSize: size, inkPresetSettings: nextSettings });
+    savePersistedToolPrefs({ inkPresetSettings: nextSettings, eraserMode, eraserRadius });
+  },
+  setInkOpacity: (rawOpacity) => {
+    const opacity = Math.max(0.1, Math.min(1, rawOpacity));
+    const { inkPreset, inkPresetSettings, eraserMode, eraserRadius } = get();
+    const nextSettings: InkPresetSettingsMap = {
+      ...inkPresetSettings,
+      [inkPreset]: { ...inkPresetSettings[inkPreset], opacity },
+    };
+    set({ inkOpacity: opacity, inkPresetSettings: nextSettings });
+    savePersistedToolPrefs({ inkPresetSettings: nextSettings, eraserMode, eraserRadius });
+  },
+  setInkSmoothing: (rawSmoothing) => {
+    const smoothing = Math.max(0, Math.min(1, rawSmoothing));
+    const { inkPreset, inkPresetSettings, eraserMode, eraserRadius } = get();
+    const nextSettings: InkPresetSettingsMap = {
+      ...inkPresetSettings,
+      [inkPreset]: { ...inkPresetSettings[inkPreset], smoothing },
+    };
+    set({ inkSmoothing: smoothing, inkPresetSettings: nextSettings });
+    savePersistedToolPrefs({ inkPresetSettings: nextSettings, eraserMode, eraserRadius });
+  },
+  setSimulatePressure: (simulatePressure) => {
+    const { inkPreset, inkPresetSettings, eraserMode, eraserRadius } = get();
+    const nextSettings: InkPresetSettingsMap = {
+      ...inkPresetSettings,
+      [inkPreset]: { ...inkPresetSettings[inkPreset], simulatePressure },
+    };
+    set({ simulatePressure, inkPresetSettings: nextSettings });
+    savePersistedToolPrefs({ inkPresetSettings: nextSettings, eraserMode, eraserRadius });
+  },
   setStraightLineLock: (straightLineLock) => set({ straightLineLock }),
-  setEraserMode: (eraserMode) => set({ eraserMode }),
-  setEraserRadius: (eraserRadius) => set({ eraserRadius: Math.max(4, Math.min(60, eraserRadius)) }),
+  setEraserMode: (eraserMode) => {
+    const { inkPresetSettings, eraserRadius } = get();
+    set({ eraserMode });
+    savePersistedToolPrefs({ inkPresetSettings, eraserMode, eraserRadius });
+  },
+  setEraserRadius: (rawRadius) => {
+    const eraserRadius = Math.max(4, Math.min(60, rawRadius));
+    const { inkPresetSettings, eraserMode } = get();
+    set({ eraserRadius });
+    savePersistedToolPrefs({ inkPresetSettings, eraserMode, eraserRadius });
+  },
   setFingerDrawingEnabled: (fingerDrawingEnabled) => set({ fingerDrawingEnabled }),
   setShowGrid: (showGrid) => set({ showGrid }),
   setSnapToGrid: (snapToGrid) => set({ snapToGrid }),
