@@ -62,6 +62,7 @@ export async function ensureFileScene(
       updatedAt: now,
       deletedAt: null,
     };
+    const isQuickScratchpad = fileId === DEFAULT_SCRATCHPAD_FILE_ID;
     const initialPage: Page = {
       id: pageId,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -69,10 +70,10 @@ export async function ensureFileScene(
       order: 0,
       title: 'Page 1',
       bookmarked: false,
-      kind: 'infinite',
+      kind: isQuickScratchpad ? 'fixed' : 'infinite',
       sizePreset: 'A4',
-      width: 1120,
-      height: 1584,
+      width: isQuickScratchpad ? 794 : 1120,
+      height: isQuickScratchpad ? 1123 : 1584,
       orientation: 'portrait',
       template: 'dark',
       backgroundColor: '#1b1c1e',
@@ -86,6 +87,7 @@ export async function ensureFileScene(
     pages = [initialPage];
   } else if (pages.length === 0) {
     const pageId = createId();
+    const isQuickScratchpad = fileId === DEFAULT_SCRATCHPAD_FILE_ID;
     const initialPage: Page = {
       id: pageId,
       schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -93,10 +95,10 @@ export async function ensureFileScene(
       order: 0,
       title: 'Page 1',
       bookmarked: false,
-      kind: 'infinite',
+      kind: isQuickScratchpad ? 'fixed' : 'infinite',
       sizePreset: 'A4',
-      width: 1120,
-      height: 1584,
+      width: isQuickScratchpad ? 794 : 1120,
+      height: isQuickScratchpad ? 1123 : 1584,
       orientation: 'portrait',
       template: 'dark',
       backgroundColor: '#1b1c1e',
@@ -105,6 +107,22 @@ export async function ensureFileScene(
     };
     await database.pages.put(initialPage);
     pages = [initialPage];
+  } else if (
+    fileId === DEFAULT_SCRATCHPAD_FILE_ID &&
+    pages.length === 1 &&
+    pages[0]!.kind === 'infinite'
+  ) {
+    const upgraded: Page = {
+      ...pages[0]!,
+      kind: 'fixed',
+      sizePreset: 'A4',
+      width: 794,
+      height: 1123,
+      orientation: 'portrait',
+      updatedAt: now,
+    };
+    await database.pages.put(upgraded);
+    pages = [upgraded];
   }
 
   const elements = await database.elements.where('fileId').equals(fileId).toArray();

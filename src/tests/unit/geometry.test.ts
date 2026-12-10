@@ -285,11 +285,11 @@ describe('CommandHistory undo/redo transactions', () => {
     expect(countWords('one two   three\nfour')).toBe(4);
   });
 
-  it('maps right-click radial meter cursor angles to all 11 slices (including Pan), figure & color sub-arcs, and cancel zone', () => {
+  it('maps right-click radial meter cursor angles to all 11 slices (Shapes at 12:00, Write at ~10:00, Pan), sub-arcs, and cancel zone', () => {
     // Center dead-zone cancels cleanly
     expect(computeRadialSliceIndex(5, 5)).toBeNull();
-    // 12 o'clock (0°) -> Handwriting (pen)
-    expect(RADIAL_SLICES[computeRadialSliceIndex(0, -60)!]?.id).toBe('pen');
+    // 12 o'clock (0°) -> Shapes (figures)
+    expect(RADIAL_SLICES[computeRadialSliceIndex(0, -60)!]?.id).toBe('figures');
     // ~33° -> Text
     expect(RADIAL_SLICES[computeRadialSliceIndex(32, -50)!]?.id).toBe('text');
     // ~65° -> Eraser
@@ -300,16 +300,19 @@ describe('CommandHistory undo/redo transactions', () => {
     expect(RADIAL_SLICES[computeRadialSliceIndex(16, 60)!]?.id).toBe('paste');
     // ~262° -> Pan (hand)
     expect(RADIAL_SLICES[computeRadialSliceIndex(-60, 8)!]?.id).toBe('hand');
-    // ~295° -> Figures
-    expect(RADIAL_SLICES[computeRadialSliceIndex(-55, -25)!]?.id).toBe('figures');
+    // ~295° -> Handwriting (pen)
+    expect(RADIAL_SLICES[computeRadialSliceIndex(-55, -25)!]?.id).toBe('pen');
     // ~327° -> Delete / Undo
     expect(RADIAL_SLICES[computeRadialSliceIndex(-32, -50)!]?.id).toBe('delete-or-undo');
 
-    // Outer Figure sub-arc (dist >= 126)
-    expect(computeFigureSubIndex(-60, -10)).toBeNull();
-    const leftOuter = computeFigureSubIndex(-150, 0);
-    expect(leftOuter).not.toBeNull();
-    expect(RADIAL_FIGURE_SUBS[leftOuter!]?.tool).toBe('connector');
+    // Outer Figure sub-arc arches across top (-72° .. +72°, dist >= 126)
+    expect(computeFigureSubIndex(0, -60)).toBeNull();
+    const topLeftOuter = computeFigureSubIndex(-130, -70);
+    expect(topLeftOuter).not.toBeNull();
+    expect(RADIAL_FIGURE_SUBS[topLeftOuter!]?.tool).toBe('rect');
+    const topRightOuter = computeFigureSubIndex(130, -70);
+    expect(topRightOuter).not.toBeNull();
+    expect(RADIAL_FIGURE_SUBS[topRightOuter!]?.tool).toBe('triangle');
 
     // Outer Color sub-arc (dist >= 126) adapts Black/White by canvas theme
     expect(computeColorSubIndex(60, 10)).toBeNull();

@@ -32,7 +32,7 @@ export interface RadialColorSubMeta {
 }
 
 export const RADIAL_SLICES: RadialSliceMeta[] = [
-  { id: 'pen', label: 'Handwriting', shortLabel: 'Write', accent: '#f59e0b' },
+  { id: 'figures', label: 'Figures', shortLabel: 'Shapes', accent: '#22c55e' },
   { id: 'text', label: 'Text Mode', shortLabel: 'Text', accent: '#38bdf8' },
   { id: 'eraser', label: 'Eraser', shortLabel: 'Erase', accent: '#f43f5e' },
   { id: 'colors', label: 'Color Picker', shortLabel: 'Color', accent: '#ec4899' },
@@ -41,7 +41,7 @@ export const RADIAL_SLICES: RadialSliceMeta[] = [
   { id: 'lasso', label: 'Square Lasso', shortLabel: 'Lasso', accent: '#14b8a6' },
   { id: 'select', label: 'Select', shortLabel: 'Select', accent: '#3b82f6' },
   { id: 'hand', label: 'Pan Canvas', shortLabel: 'Pan', accent: '#06b6d4' },
-  { id: 'figures', label: 'Figures', shortLabel: 'Shapes', accent: '#22c55e' },
+  { id: 'pen', label: 'Handwriting', shortLabel: 'Write', accent: '#f59e0b' },
   { id: 'delete-or-undo', label: 'Delete / Undo', shortLabel: 'Delete', accent: '#ef4444' },
 ];
 
@@ -69,8 +69,8 @@ export const RADIAL_DEAD_ZONE = 26;
 export const RADIAL_OUTER_R = 126;
 export const COLOR_ARC_START_DEG = 36;
 export const COLOR_ARC_END_DEG = 180;
-export const FIGURE_ARC_START_DEG = 210;
-export const FIGURE_ARC_END_DEG = 354;
+export const FIGURE_ARC_START_DEG = -72;
+export const FIGURE_ARC_END_DEG = 72;
 
 /**
  * Maps a cursor offset (dx, dy) from the radial meter center to a slice index [0..sliceCount-1],
@@ -101,7 +101,11 @@ function computeSubArcIndex(
   const dist = Math.hypot(dx, dy);
   if (dist < RADIAL_OUTER_R) return null;
   const rad = Math.atan2(dy, dx);
-  const degFromTop = ((rad * 180) / Math.PI + 90 + 360) % 360;
+  let degFromTop = ((rad * 180) / Math.PI + 90 + 360) % 360;
+  // Support arcs crossing 12 o'clock (e.g. -72° .. +72°)
+  if (startDeg < 0 && degFromTop > 180) {
+    degFromTop -= 360;
+  }
   const span = endDeg - startDeg;
   if (degFromTop >= startDeg - 14 && degFromTop <= endDeg + 14) {
     const clamped = Math.max(startDeg, Math.min(endDeg - 0.01, degFromTop));
