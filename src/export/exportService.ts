@@ -508,6 +508,17 @@ async function renderSceneToCanvas2D(
   const sorted = [...elements].filter((e) => e.visible).sort((a, b) => a.zIndex - b.zIndex);
   const elementsById = new Map(sorted.map((el) => [el.id, el]));
 
+  // Draw opaque PDF text replacement masks first so original underlying PDF glyphs are cleanly hidden
+  for (const el of sorted) {
+    if (el.type === 'text' && el.pdfMaskRect) {
+      const m = el.pdfMaskRect;
+      ctx.save();
+      ctx.fillStyle = m.color || '#ffffff';
+      ctx.fillRect(m.x, m.y, m.width, m.height);
+      ctx.restore();
+    }
+  }
+
   for (const el of sorted) {
     ctx.save();
     ctx.globalAlpha = el.style.opacity;
@@ -679,6 +690,12 @@ export function exportElementsToSvg(
       const rotAttr = rotation
         ? ` transform="rotate(${rotation} ${x + width / 2} ${y + height / 2})"`
         : '';
+      if (el.pdfMaskRect) {
+        const m = el.pdfMaskRect;
+        parts.push(
+          `<rect x="${m.x}" y="${m.y}" width="${m.width}" height="${m.height}" fill="${escapeXml(m.color || '#ffffff')}" />`,
+        );
+      }
       if (rotAttr) parts.push(`<g${rotAttr}>`);
       if (el.style.fillColor && el.style.fillColor !== 'transparent') {
         parts.push(
@@ -923,6 +940,17 @@ export async function exportNotebookToPdfBytes(
           });
         }
       } else if (el.type === 'text') {
+        if (el.pdfMaskRect) {
+          const m = el.pdfMaskRect;
+          const mc = hexToRgbUnit(m.color || '#ffffff');
+          pdfPage.drawRectangle({
+            x: (m.x - bounds.x) * scaleX,
+            y: pdfH - (m.y - bounds.y + m.height) * scaleY,
+            width: m.width * scaleX,
+            height: m.height * scaleY,
+            color: rgb(mc.r, mc.g, mc.b),
+          });
+        }
         const lines = el.content.split('\n');
         const fontSize = Math.max(6, el.fontSize * scaleY);
         lines.forEach((line, idx) => {

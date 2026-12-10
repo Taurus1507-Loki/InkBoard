@@ -155,6 +155,15 @@ export const textElementSchema = baseElementSchema.extend({
   letterSpacing: z.number().finite().min(-2).max(20).optional(),
   align: z.enum(['left', 'center', 'right']),
   lineHeight: z.number().finite().min(0.8).max(4),
+  pdfMaskRect: z
+    .object({
+      x: z.number().finite(),
+      y: z.number().finite(),
+      width: z.number().finite().min(1),
+      height: z.number().finite().min(1),
+      color: z.string().max(64),
+    })
+    .optional(),
 });
 
 export const imageElementSchema = baseElementSchema.extend({

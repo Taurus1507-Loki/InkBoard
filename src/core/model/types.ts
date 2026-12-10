@@ -188,6 +188,14 @@ export interface FrameElement extends BaseElement {
   clipContent: boolean;
 }
 
+export interface PdfTextMaskRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: string;
+}
+
 export interface TextElement extends BaseElement {
   type: 'text';
   content: string;
@@ -200,6 +208,7 @@ export interface TextElement extends BaseElement {
   letterSpacing?: number;
   align: 'left' | 'center' | 'right';
   lineHeight: number;
+  pdfMaskRect?: PdfTextMaskRect;
 }
 
 export interface ImageElement extends BaseElement {

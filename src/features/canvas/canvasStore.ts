@@ -50,6 +50,7 @@ import {
   translateStrokePoints,
   type AlignMode,
   type DistributeAxis,
+  type PdfTextBlock,
   type SafePadding,
   type TextTransformMode,
   type ViewportTransform,
@@ -371,6 +372,11 @@ interface CanvasEditorState {
     y: number,
     initialText?: string,
     options?: { openEditor?: boolean },
+  ) => string | null;
+  addPdfTextEdit: (
+    block: PdfTextBlock,
+    maskColor: string,
+    inkColor: string,
   ) => string | null;
   updateTextContent: (elementId: string, content: string) => void;
   updateShapeLabel: (elementId: string, label: string) => void;
@@ -758,8 +764,9 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
           : 'canvas');
 
     // Clean up any stale invisible empty text ghosts left behind from aborted text edits
+    // (preserve PDF text masks even if the user intentionally cleared the text to redact a PDF line)
     const cleanedElements = scene.elements.filter(
-      (el) => !(el.type === 'text' && el.content.trim().length === 0),
+      (el) => !(el.type === 'text' && el.content.trim().length === 0 && !el.pdfMaskRect),
     );
     const removedGhosts = cleanedElements.length !== scene.elements.length;
 
@@ -1515,6 +1522,87 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     set({
       selectedIds: [id],
       editingTextId: openEditor ? id : null,
+      activeTool: 'select',
+    });
+    return id;
+  },
+
+  addPdfTextEdit: (block, maskColor, textColor) => {
+    const { file, activePageId, pages, elements } = get();
+    if (!file || !activePageId) return null;
+    const activePage = pages.find((p) => p.id === activePageId);
+    const maxZ = elements.reduce((acc, el) => Math.max(acc, el.zIndex), 0);
+    const now = Date.now();
+    const id = createId();
+    const pad = 6;
+    const tx = Math.max(0, block.x - pad);
+    const ty = Math.max(0, block.y - pad);
+    const maxWidth = computeTextMaxWidth(tx, activePage);
+    const measured = measureFreeFlowText({
+      text: block.text,
+      fontFamily: block.fontFamily,
+      fontSize: block.fontSize,
+      fontWeight: block.fontWeight,
+      italic: block.italic,
+      lineHeight: 1.25,
+      maxWidth,
+      padding: pad,
+    });
+    const width = Math.min(maxWidth, Math.max(measured.width, block.width + pad * 2));
+    const height = Math.max(measured.height, block.height + pad * 2);
+    const textEl: TextElement = {
+      id,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileId: file.id,
+      pageId: activePageId,
+      parentId: null,
+      type: 'text',
+      zIndex: maxZ + 1,
+      locked: false,
+      visible: true,
+      content: block.text,
+      fontFamily: block.fontFamily,
+      fontSize: block.fontSize,
+      fontWeight: block.fontWeight,
+      italic: block.italic,
+      underline: false,
+      strikethrough: false,
+      letterSpacing: 0,
+      align: 'left',
+      lineHeight: 1.25,
+      pdfMaskRect: {
+        x: Math.max(0, block.x - 2),
+        y: Math.max(0, block.y - 2),
+        width: block.width + 4,
+        height: block.height + 4,
+        color: maskColor || '#ffffff',
+      },
+      transform: {
+        x: tx,
+        y: ty,
+        width,
+        height,
+        rotation: 0,
+        scaleX: 1,
+        scaleY: 1,
+      },
+      style: {
+        strokeColor: textColor,
+        fillColor: 'transparent',
+        strokeWidth: 0,
+        opacity: 1,
+      },
+      createdAt: now,
+      updatedAt: now,
+    };
+    executeSceneCommand(
+      createAddElementsCommand(createId(), activePageId, [textEl], 'Edit PDF text'),
+      get,
+      set,
+    );
+    set({
+      selectedIds: [id],
+      editingTextId: id,
       activeTool: 'select',
     });
     return id;

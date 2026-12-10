@@ -28,6 +28,7 @@ import {
   getStrokeSvgPath,
   hitTestBoxElement,
   hitTestConnector,
+  hitTestPdfTextBlocks,
   hitTestStroke,
   isCanvasLight,
   measureFreeFlowText,
@@ -39,6 +40,7 @@ import {
   worldToSheetLocal,
   zoomToPoint,
   type PageSheetRect,
+  type PdfTextBlock,
   type SnapGuide,
 } from '@/core/geometry';
 import type {
@@ -58,7 +60,10 @@ import type {
 } from '@/core/model';
 import { useThemeStore } from '@/app/themeStore';
 import { getAssetBlob } from '@/storage/local/assetRepository';
-import { renderPdfPageToDataUrl } from '@/features/notebooks/pdfService';
+import {
+  extractPdfPageTextBlocks,
+  renderPdfPageToDataUrl,
+} from '@/features/notebooks/pdfService';
 import { useCanvasStore } from './canvasStore';
 import { registerActiveTextDraftBridge } from './textEditorBridge';
 import { RadialToolMeter } from './RadialToolMeter';
@@ -674,6 +679,58 @@ const ConnectorElementNode = React.memo(function ConnectorElementNode({
 });
 
 const pdfPageUrlCache = new Map<string, string>();
+const pdfHtmlImageCache = new Map<string, HTMLImageElement>();
+
+function samplePdfBlockBgSync(
+  pdfAssetId: string | null | undefined,
+  pdfPageIndex: number | null | undefined,
+  block: { x: number; y: number; width: number; height: number },
+  pageWidth: number,
+  pageHeight: number,
+  fallbackColor = '#ffffff',
+): { maskColor: string; inkColor: string } {
+  const defaultResult = { maskColor: fallbackColor, inkColor: '#0f172a' };
+  if (!pdfAssetId || typeof pdfPageIndex !== 'number' || typeof document === 'undefined') {
+    return defaultResult;
+  }
+  const img = pdfHtmlImageCache.get(`${pdfAssetId}:${pdfPageIndex}`);
+  if (!img || !img.complete || img.naturalWidth === 0 || img.naturalHeight === 0) {
+    return defaultResult;
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return defaultResult;
+    ctx.drawImage(img, 0, 0);
+    const sx = img.naturalWidth / Math.max(1, pageWidth);
+    const sy = img.naturalHeight / Math.max(1, pageHeight);
+    const pts = [
+      { x: Math.max(0, Math.min(img.naturalWidth - 1, Math.round((block.x - 2) * sx))), y: Math.max(0, Math.min(img.naturalHeight - 1, Math.round((block.y - 2) * sy))) },
+      { x: Math.max(0, Math.min(img.naturalWidth - 1, Math.round((block.x + block.width + 2) * sx))), y: Math.max(0, Math.min(img.naturalHeight - 1, Math.round((block.y - 2) * sy))) },
+      { x: Math.max(0, Math.min(img.naturalWidth - 1, Math.round((block.x - 2) * sx))), y: Math.max(0, Math.min(img.naturalHeight - 1, Math.round((block.y + block.height + 2) * sy))) },
+      { x: Math.max(0, Math.min(img.naturalWidth - 1, Math.round((block.x + block.width + 2) * sx))), y: Math.max(0, Math.min(img.naturalHeight - 1, Math.round((block.y + block.height + 2) * sy))) },
+    ];
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    for (const pt of pts) {
+      const d = ctx.getImageData(pt.x, pt.y, 1, 1).data;
+      r += d[0] ?? 255;
+      g += d[1] ?? 255;
+      b += d[2] ?? 255;
+    }
+    const rr = Math.round(r / pts.length);
+    const gg = Math.round(g / pts.length);
+    const bb = Math.round(b / pts.length);
+    const maskColor = `#${[rr, gg, bb].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+    const lum = (0.299 * rr + 0.587 * gg + 0.114 * bb) / 255;
+    return { maskColor, inkColor: lum < 0.45 ? '#f8fafc' : '#0f172a' };
+  } catch {
+    return defaultResult;
+  }
+}
 
 function usePdfPageDataUrl(
   pdfAssetId?: string | null,
@@ -717,6 +774,11 @@ const PaperBackgroundLayer = React.memo(function PaperBackgroundLayer({
 }) {
   const pdfDataUrl = usePdfPageDataUrl(page.pdfAssetId, page.pdfPageIndex);
   const pdfImg = useHtmlImage(pdfDataUrl);
+  useEffect(() => {
+    if (pdfImg && page.pdfAssetId && typeof page.pdfPageIndex === 'number') {
+      pdfHtmlImageCache.set(`${page.pdfAssetId}:${page.pdfPageIndex}`, pdfImg);
+    }
+  }, [pdfImg, page.pdfAssetId, page.pdfPageIndex]);
   const isDark = page.backgroundColor === '#1b1c1e';
   const lineColor = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
   const dotColor = isDark ? 'rgba(255,255,255,0.24)' : 'rgba(15,23,42,0.20)';
@@ -922,6 +984,12 @@ export function InkCanvas() {
   } | null>(null);
   const [laserTrail, setLaserTrail] = useState<Point2D[]>([]);
   const [spotlightPos, setSpotlightPos] = useState<Point2D | null>(null);
+  const [pdfTextBlocksByPageId, setPdfTextBlocksByPageId] = useState<Record<string, PdfTextBlock[]>>({});
+  const [hoveredPdfBlock, setHoveredPdfBlock] = useState<{
+    pageId: string;
+    sheetOffset: Point2D;
+    block: PdfTextBlock;
+  } | null>(null);
   const [radialMenu, setRadialMenu] = useState<{
     pointerId: number;
     anchorScreen: Point2D;
@@ -971,6 +1039,7 @@ export function InkCanvas() {
   const openCodeDiagramModal = useCanvasStore((s) => s.openCodeDiagramModal);
   const commitStroke = useCanvasStore((s) => s.commitStroke);
   const addTextAt = useCanvasStore((s) => s.addTextAt);
+  const addPdfTextEdit = useCanvasStore((s) => s.addPdfTextEdit);
   const updateTextContent = useCanvasStore((s) => s.updateTextContent);
   const updateShapeLabel = useCanvasStore((s) => s.updateShapeLabel);
   const updateTextFormatting = useCanvasStore((s) => s.updateTextFormatting);
@@ -1026,6 +1095,43 @@ export function InkCanvas() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    const pdfPages = pages.filter(
+      (p) => p.pdfAssetId && typeof p.pdfPageIndex === 'number',
+    );
+    if (pdfPages.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      pdfPages.map(async (p) => {
+        const blocks = await extractPdfPageTextBlocks(
+          p.pdfAssetId!,
+          p.pdfPageIndex!,
+          p.width,
+          p.height,
+        );
+        return [p.id, blocks] as const;
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setPdfTextBlocksByPageId((prev) => {
+        const next = { ...prev };
+        for (const [pid, blocks] of entries) {
+          next[pid] = blocks;
+        }
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pages]);
+
+  useEffect(() => {
+    if (activeTool !== 'text' && hoveredPdfBlock) {
+      setHoveredPdfBlock(null);
+    }
+  }, [activeTool, hoveredPdfBlock]);
 
   useEffect(() => {
     if (laserTrail.length === 0) return;
@@ -1278,7 +1384,7 @@ export function InkCanvas() {
     const existing = useCanvasStore.getState().elements.find((el) => el.id === id);
     if (existing?.type === 'shape') {
       updateShapeLabel(id, draft);
-    } else if (draft.trim().length > 0) {
+    } else if (draft.trim().length > 0 || (existing?.type === 'text' && existing.pdfMaskRect)) {
       updateTextContent(id, draft);
     } else {
       discardEmptyText(id);
@@ -1588,11 +1694,29 @@ export function InkCanvas() {
     if (activeTool === 'text' && (e.button === 0 || e.pointerType !== 'mouse')) {
       e.preventDefault();
       interactionSheetRef.current = null;
+      setHoveredPdfBlock(null);
       const hit = hitTestTopElement(worldPt, targetPageId);
       if (hit && (hit.type === 'text' || (hit.type === 'shape' && hit.shapeKind === 'sticky')) && !hit.locked) {
         setSelectedIds([hit.id]);
         setEditingTextId(hit.id);
         return;
+      }
+      // On typed (non-scanned) PDF pages, clicking an existing PDF text line opens it directly for inline editing!
+      if (targetSheet?.page.pdfAssetId && targetPageId) {
+        const pdfBlocks = pdfTextBlocksByPageId[targetPageId];
+        const pdfHit = pdfBlocks ? hitTestPdfTextBlocks(pdfBlocks, worldPt, 4) : null;
+        if (pdfHit) {
+          const sampled = samplePdfBlockBgSync(
+            targetSheet.page.pdfAssetId,
+            targetSheet.page.pdfPageIndex,
+            pdfHit,
+            targetSheet.width,
+            targetSheet.height,
+            targetSheet.page.backgroundColor || '#ffffff',
+          );
+          addPdfTextEdit(pdfHit, sampled.maskColor, sampled.inkColor);
+          return;
+        }
       }
       addTextAt(worldPt.x, worldPt.y, '');
       return;
@@ -1952,8 +2076,34 @@ export function InkCanvas() {
       ? clampPointToFixedPage(worldPt, activeInteractionSheet.page)
       : worldPt;
     if (continuousLayout) {
-      const outside = !findSheetAtWorldPoint(continuousLayout, canvasWorld);
+      const hoveredSheet = findSheetAtWorldPoint(continuousLayout, canvasWorld);
+      const outside = !hoveredSheet;
       if (outside !== hoverOutsidePage) setHoverOutsidePage(outside);
+
+      // Show subtle hover box over editable typed PDF text lines when Text tool is active
+      if (activeTool === 'text' && !editingTextId && hoveredSheet?.page.pdfAssetId) {
+        const hoverLocal = worldToSheetLocal(canvasWorld, hoveredSheet);
+        const existingHit = hitTestTopElement(hoverLocal, hoveredSheet.pageId);
+        if (!existingHit) {
+          const pdfBlocks = pdfTextBlocksByPageId[hoveredSheet.pageId];
+          const pdfHit = pdfBlocks ? hitTestPdfTextBlocks(pdfBlocks, hoverLocal, 4) : null;
+          if (pdfHit) {
+            if (!hoveredPdfBlock || hoveredPdfBlock.block.id !== pdfHit.id || hoveredPdfBlock.pageId !== hoveredSheet.pageId) {
+              setHoveredPdfBlock({
+                pageId: hoveredSheet.pageId,
+                sheetOffset: { x: hoveredSheet.x, y: hoveredSheet.y },
+                block: pdfHit,
+              });
+            }
+          } else if (hoveredPdfBlock) {
+            setHoveredPdfBlock(null);
+          }
+        } else if (hoveredPdfBlock) {
+          setHoveredPdfBlock(null);
+        }
+      } else if (hoveredPdfBlock) {
+        setHoveredPdfBlock(null);
+      }
     } else if (hoverOutsidePage) {
       setHoverOutsidePage(false);
     }
@@ -2670,6 +2820,7 @@ export function InkCanvas() {
       onPointerLeave={() => {
         setEraserCursor(null);
         setSpotlightPos(null);
+        setHoveredPdfBlock(null);
       }}
     >
       <Stage
@@ -2748,6 +2899,20 @@ export function InkCanvas() {
                     clipHeight={sheet.height}
                     listening={false}
                   >
+                    {/* Opaque masks for edited typed PDF text lines (stays visible even while actively typing!) */}
+                    {sheetEls.map((rawEl) =>
+                      rawEl.type === 'text' && rawEl.pdfMaskRect ? (
+                        <Rect
+                          key={`pdf-mask-${rawEl.id}`}
+                          x={rawEl.pdfMaskRect.x}
+                          y={rawEl.pdfMaskRect.y}
+                          width={rawEl.pdfMaskRect.width}
+                          height={rawEl.pdfMaskRect.height}
+                          fill={rawEl.pdfMaskRect.color || '#ffffff'}
+                          listening={false}
+                        />
+                      ) : null,
+                    )}
                     {sheetEls.map((rawEl) =>
                       renderElementNode(rawEl, sheet.page, sheetLight, sheetMap, isAct),
                     )}
@@ -2761,6 +2926,20 @@ export function InkCanvas() {
 
         {/* Layer 2: Transient Live Ink, Corner Resize Handles, Square Lasso/Marquee, Snap Guides */}
         <Layer ref={liveLayerRef} listening={false}>
+          {hoveredPdfBlock && activeTool === 'text' && !editingTextId && (
+            <Rect
+              x={hoveredPdfBlock.sheetOffset.x + hoveredPdfBlock.block.x - 3}
+              y={hoveredPdfBlock.sheetOffset.y + hoveredPdfBlock.block.y - 2}
+              width={hoveredPdfBlock.block.width + 6}
+              height={hoveredPdfBlock.block.height + 4}
+              stroke="#3b82f6"
+              strokeWidth={1.25 / camera.zoom}
+              dash={[4 / camera.zoom, 3 / camera.zoom]}
+              fill="rgba(59, 130, 246, 0.1)"
+              cornerRadius={3 / camera.zoom}
+              listening={false}
+            />
+          )}
           <Group x={activeSheetOffset.x} y={activeSheetOffset.y} listening={false}>
           <Path
             ref={liveStrokePathRef}

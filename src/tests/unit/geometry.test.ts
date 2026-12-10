@@ -24,7 +24,10 @@ import {
   findSheetAtWorldPoint,
   getDefaultPaletteSwatches,
   getStrokeSvgPath,
+  groupPdfTextRunsIntoLines,
+  hitTestPdfTextBlocks,
   hitTestStroke,
+  inferPdfFontStyle,
   resolveAdaptiveColor,
   screenToWorld,
   splitStrokeByEraser,
@@ -378,5 +381,33 @@ describe('CommandHistory undo/redo transactions', () => {
     const clampedP2 = clampContinuousPagesCamera(fitP2, vLayout, 1024, 700, pad);
     expect(clampedP2.y).toBeLessThan(0);
     expect(clampedP2.zoom).toBeCloseTo(fitP2.zoom, 4);
+  });
+
+  it('groups typed PDF text runs into editable line blocks, preserves columns, infers font styles, and hit-tests cleanly', () => {
+    const blocks = groupPdfTextRunsIntoLines([
+      { str: 'Hello', x: 50, y: 100, width: 42, height: 18, fontSize: 16, fontName: 'Helvetica-Bold' },
+      { str: 'World', x: 98, y: 101, width: 46, height: 18, fontSize: 16, fontName: 'Helvetica-Bold' },
+      // Far right column on same row -> separate block
+      { str: '2026', x: 420, y: 100, width: 38, height: 18, fontSize: 16, fontName: 'Courier-Oblique' },
+      // Next line below
+      { str: 'Second paragraph line', x: 50, y: 140, width: 160, height: 16, fontSize: 14, fontName: 'Times-Roman' },
+    ]);
+
+    expect(blocks).toHaveLength(3);
+    expect(blocks[0]?.text).toBe('Hello World');
+    expect(blocks[0]?.fontWeight).toBe(700);
+    expect(blocks[1]?.text).toBe('2026');
+    expect(blocks[1]?.italic).toBe(true);
+    expect(blocks[1]?.fontFamily).toContain('monospace');
+    expect(blocks[2]?.text).toBe('Second paragraph line');
+    expect(blocks[2]?.fontFamily).toContain('serif');
+
+    expect(hitTestPdfTextBlocks(blocks, { x: 80, y: 108 })?.text).toBe('Hello World');
+    expect(hitTestPdfTextBlocks(blocks, { x: 430, y: 108 })?.text).toBe('2026');
+    expect(hitTestPdfTextBlocks(blocks, { x: 260, y: 108 })).toBeNull();
+    expect(inferPdfFontStyle('Arial-BoldItalic', 'sans-serif')).toMatchObject({
+      fontWeight: 700,
+      italic: true,
+    });
   });
 });
