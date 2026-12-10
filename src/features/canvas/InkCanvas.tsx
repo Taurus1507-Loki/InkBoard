@@ -911,6 +911,7 @@ export function InkCanvas() {
     camera: { x: number; y: number; zoom: number };
   } | null>(null);
   const dragSelectStartRef = useRef<Point2D | null>(null);
+  const pendingTextEditIdRef = useRef<string | null>(null);
   const lastPenTimeRef = useRef<number>(0);
   const rafIdRef = useRef<number | null>(null);
 
@@ -1091,6 +1092,14 @@ export function InkCanvas() {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.code === 'Space') setSpacePressed(true);
       if (e.key === 'Shift') setShiftPressed(true);
+      if (e.key === 'Enter' && selectedIds.length === 1 && !editingTextId) {
+        const sel = pageElements.find((el) => el.id === selectedIds[0]);
+        if (sel && sel.type === 'text' && !sel.locked) {
+          e.preventDefault();
+          setEditingTextId(sel.id);
+          return;
+        }
+      }
       if (selectedIds.length > 0 && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
@@ -1110,7 +1119,7 @@ export function InkCanvas() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [moveSelected, selectedIds.length]);
+  }, [editingTextId, moveSelected, pageElements, selectedIds, setEditingTextId]);
 
   const clearTransientPreview = useCallback(() => {
     if (rafIdRef.current !== null) {
@@ -1195,12 +1204,32 @@ export function InkCanvas() {
     if ((e.target as HTMLElement).tagName === 'TEXTAREA') return;
     const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
 
-    // Handle Text tool BEFORE setPointerCapture so clicking creates & focuses the textarea cleanly!
+    // Handle Text tool BEFORE setPointerCapture so clicking creates/edits & focuses the editor cleanly!
     if (activeTool === 'text' && (e.button === 0 || e.pointerType !== 'mouse')) {
       e.preventDefault();
       const worldPt = screenToWorld(screenPt, camera);
+      const hit = hitTestTopElement(worldPt);
+      if (hit && hit.type === 'text' && !hit.locked) {
+        setSelectedIds([hit.id]);
+        setEditingTextId(hit.id);
+        return;
+      }
       addTextAt(worldPt.x, worldPt.y, '');
       return;
+    }
+
+    // Handle double-click on existing text in Select mode BEFORE setPointerCapture so focus is never stolen
+    if (activeTool === 'select' && e.detail >= 2 && (e.button === 0 || e.pointerType !== 'mouse')) {
+      const worldPt = screenToWorld(screenPt, camera);
+      const hit = hitTestTopElement(worldPt);
+      if (hit && hit.type === 'text' && !hit.locked) {
+        e.preventDefault();
+        pendingTextEditIdRef.current = null;
+        dragSelectStartRef.current = null;
+        setSelectedIds([hit.id]);
+        setEditingTextId(hit.id);
+        return;
+      }
     }
 
     activePointersRef.current.set(e.pointerId, {
@@ -1365,6 +1394,7 @@ export function InkCanvas() {
       const hit = hitTestTopElement(worldPt);
       if (hit) {
         if (e.detail >= 2 && hit.type === 'text' && !hit.locked) {
+          setSelectedIds([hit.id]);
           setEditingTextId(hit.id);
           return;
         }
@@ -1373,6 +1403,13 @@ export function InkCanvas() {
           return;
         }
         const effectiveId = hit.parentId ?? hit.id;
+        const wasAlreadySoleSelectedText =
+          !e.shiftKey &&
+          hit.type === 'text' &&
+          !hit.locked &&
+          selectedIds.length === 1 &&
+          selectedIds[0] === hit.id;
+        pendingTextEditIdRef.current = wasAlreadySoleSelectedText ? hit.id : null;
         if (e.shiftKey) {
           const next = selectedIds.includes(effectiveId)
             ? selectedIds.filter((id) => id !== effectiveId)
@@ -1391,6 +1428,7 @@ export function InkCanvas() {
           }
         }
       } else {
+        pendingTextEditIdRef.current = null;
         setSelectedIds([]);
         setEditingTextId(null);
         activeDrawPointerIdRef.current = e.pointerId;
@@ -1692,12 +1730,19 @@ export function InkCanvas() {
 
     if (dragSelectStartRef.current) {
       const offset = dragOffset;
+      const pendingTextId = pendingTextEditIdRef.current;
       dragSelectStartRef.current = null;
+      pendingTextEditIdRef.current = null;
       setDragOffset(null);
       setSnapGuides([]);
-      if (!cancelled && offset && (Math.abs(offset.x) > 0.5 || Math.abs(offset.y) > 0.5)) {
+      const moved = Boolean(offset && (Math.abs(offset.x) > 3 || Math.abs(offset.y) > 3));
+      if (!cancelled && moved && offset) {
         moveSelected(offset.x, offset.y);
+      } else if (!cancelled && !moved && pendingTextId) {
+        setEditingTextId(pendingTextId);
       }
+    } else {
+      pendingTextEditIdRef.current = null;
     }
   };
 

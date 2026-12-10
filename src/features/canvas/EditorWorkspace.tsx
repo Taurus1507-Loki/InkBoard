@@ -30,7 +30,6 @@ import {
   PanelLeft,
   PanelRight,
   PenTool,
-  Pencil,
   Plus,
   Presentation,
   Radio,
@@ -215,7 +214,6 @@ export function EditorWorkspace() {
   const setActivePage = useCanvasStore((s) => s.setActivePage);
   const addTextAt = useCanvasStore((s) => s.addTextAt);
   const updateTextFormatting = useCanvasStore((s) => s.updateTextFormatting);
-  const setEditingTextId = useCanvasStore((s) => s.setEditingTextId);
   const addImageFile = useCanvasStore((s) => s.addImageFile);
   const importPdfFile = useCanvasStore((s) => s.importPdfFile);
   const undo = useCanvasStore((s) => s.undo);
@@ -1618,16 +1616,6 @@ export function EditorWorkspace() {
               {activeTextTarget && !editingTextId && (
                 <>
                   <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-                  <button
-                    type="button"
-                    onClick={() => setEditingTextId(activeTextTarget.id)}
-                    aria-label="Edit text content"
-                    title="Edit text"
-                    className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <Pencil className="h-3 w-3" />
-                    Edit
-                  </button>
                   <button
                     type="button"
                     onClick={duplicateSelected}
