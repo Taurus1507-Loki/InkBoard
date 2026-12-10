@@ -176,6 +176,7 @@ export function EditorWorkspace() {
 
   const { theme, toggleTheme } = useThemeStore();
   const [showStylePopover, setShowStylePopover] = useState(false);
+  const [textPopover, setTextPopover] = useState<'color' | 'highlight' | null>(null);
   const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [revisions, setRevisions] = useState<RevisionRecord[]>([]);
@@ -441,6 +442,7 @@ export function EditorWorkspace() {
             break;
           case 'escape':
             setShowStylePopover(false);
+            setTextPopover(null);
             setShowShortcutsModal(false);
             setShowExportModal(false);
             if (presentationMode) setPresentationMode(false);
@@ -1422,7 +1424,7 @@ export function EditorWorkspace() {
             </div>
           )}
 
-          {/* Word / DOCX-Style Text Formatting Ribbon (when Text tool is active, editing text, or text is selected/pasted) */}
+          {/* Word / Docs-Style Single-Line Text Formatting Bar */}
           {showTextBar && (
             <div
               data-testid="text-formatting-bar"
@@ -1435,457 +1437,501 @@ export function EditorWorkspace() {
                   e.preventDefault();
                 }
               }}
-              className="pointer-events-auto absolute left-1/2 top-3 z-30 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-col gap-1.5 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 shadow-[var(--shadow-float)]"
+              className="pointer-events-auto absolute left-1/2 top-2.5 z-30 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-nowrap items-center gap-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 shadow-[var(--shadow-float)]"
             >
-              {/* Row 1: Word Quick Styles, Font Family, Font Size, B/I/U/S, Case Transform, Clear Formatting */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                {/* Word Heading / Style Preset */}
-                <select
-                  aria-label="Text style preset"
-                  title="Text style preset (Title, Heading, Code, Quote)"
-                  value=""
-                  onChange={(e) => {
-                    const preset = TEXT_STYLE_PRESETS.find((p) => p.id === e.target.value);
-                    if (preset) {
-                      updateTextFormatting({
-                        fontSize: preset.fontSize,
-                        fontWeight: preset.fontWeight,
-                        italic: preset.italic,
-                        fontFamily: preset.fontFamily,
-                        backgroundColor: preset.backgroundColor,
-                      });
-                    }
-                    refocusTextEditorIfEditing();
-                  }}
-                  className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
-                >
-                  <option value="" disabled>
-                    Style
-                  </option>
-                  {TEXT_STYLE_PRESETS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
-
-                {/* Font family */}
-                <select
-                  aria-label="Font family"
-                  title="Font family"
-                  value={
-                    TEXT_FONT_OPTIONS.some((o) => o.value === currentTextFont)
-                      ? currentTextFont
-                      : TEXT_FONT_OPTIONS[0]!.value
+              {/* Word Quick Style */}
+              <select
+                aria-label="Text style preset"
+                title="Text style preset"
+                value=""
+                onChange={(e) => {
+                  const preset = TEXT_STYLE_PRESETS.find((p) => p.id === e.target.value);
+                  if (preset) {
+                    updateTextFormatting({
+                      fontSize: preset.fontSize,
+                      fontWeight: preset.fontWeight,
+                      italic: preset.italic,
+                      fontFamily: preset.fontFamily,
+                      backgroundColor: preset.backgroundColor,
+                    });
                   }
-                  onChange={(e) => {
-                    updateTextFormatting({ fontFamily: e.target.value });
-                    refocusTextEditorIfEditing();
-                  }}
-                  className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-2 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
-                >
-                  {TEXT_FONT_OPTIONS.map((opt) => (
-                    <option key={opt.label} value={opt.value} style={{ fontFamily: opt.value }}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-
-                {/* Font size stepper + selector */}
-                <div className="flex items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-0.5">
-                  <button
-                    type="button"
-                    onClick={() => updateTextFormatting({ fontSize: Math.max(8, currentTextSize - 2) })}
-                    aria-label="Decrease text size"
-                    title="Decrease text size"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <Minus className="h-3 w-3" />
-                  </button>
-                  <select
-                    aria-label="Text size"
-                    title="Text size"
-                    value={String(currentTextSize)}
-                    onChange={(e) => {
-                      updateTextFormatting({ fontSize: Number(e.target.value) });
-                      refocusTextEditorIfEditing();
-                    }}
-                    className="h-6 bg-transparent px-1 font-mono text-xs text-[var(--text-primary)] outline-none"
-                  >
-                    {!TEXT_SIZE_OPTIONS.includes(currentTextSize) && (
-                      <option value={String(currentTextSize)}>{currentTextSize}px</option>
-                    )}
-                    {TEXT_SIZE_OPTIONS.map((sz) => (
-                      <option key={sz} value={String(sz)}>
-                        {sz}px
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => updateTextFormatting({ fontSize: Math.min(144, currentTextSize + 2) })}
-                    aria-label="Increase text size"
-                    title="Increase text size"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <Plus className="h-3 w-3" />
-                  </button>
-                </div>
-
-                <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-
-                {/* Bold / Italic / Underline / Strikethrough */}
-                <div className="flex items-center gap-0.5" role="group" aria-label="Text style">
-                  <button
-                    type="button"
-                    onClick={() => updateTextFormatting({ fontWeight: currentTextBold ? 500 : 700 })}
-                    aria-pressed={currentTextBold}
-                    aria-label="Bold"
-                    title="Bold (Ctrl+B)"
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
-                      currentTextBold
-                        ? 'bg-[var(--accent-primary)] text-white'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <Bold className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateTextFormatting({ italic: !currentTextItalic })}
-                    aria-pressed={currentTextItalic}
-                    aria-label="Italic"
-                    title="Italic (Ctrl+I)"
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
-                      currentTextItalic
-                        ? 'bg-[var(--accent-primary)] text-white'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <Italic className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateTextFormatting({ underline: !currentTextUnderline })}
-                    aria-pressed={currentTextUnderline}
-                    aria-label="Underline"
-                    title="Underline (Ctrl+U)"
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
-                      currentTextUnderline
-                        ? 'bg-[var(--accent-primary)] text-white'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <Underline className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateTextFormatting({ strikethrough: !currentTextStrikethrough })}
-                    aria-pressed={currentTextStrikethrough}
-                    aria-label="Strikethrough"
-                    title="Strikethrough (Ctrl+Shift+X)"
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
-                      currentTextStrikethrough
-                        ? 'bg-[var(--accent-primary)] text-white'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <Strikethrough className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-
-                {/* Change Case (Word Aa) */}
-                <select
-                  aria-label="Change text case"
-                  title="Change case (UPPERCASE, lowercase, Title Case, Sentence case)"
-                  value=""
-                  onChange={(e) => {
-                    const mode = e.target.value as TextTransformMode;
-                    if (mode) transformTextContent(mode);
-                    refocusTextEditorIfEditing();
-                  }}
-                  className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-1.5 text-xs font-medium text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
-                >
-                  <option value="" disabled>
-                    Aa
+                  refocusTextEditorIfEditing();
+                }}
+                className="h-7 w-[68px] shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-1.5 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+              >
+                <option value="" disabled>
+                  Style
+                </option>
+                {TEXT_STYLE_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
                   </option>
-                  <option value="sentence">Sentence case</option>
-                  <option value="lower">lowercase</option>
-                  <option value="upper">UPPERCASE</option>
-                  <option value="title">Title Case</option>
-                </select>
+                ))}
+              </select>
 
-                {/* Clear All Formatting */}
+              {/* Font family */}
+              <select
+                aria-label="Font family"
+                title="Font family"
+                value={
+                  TEXT_FONT_OPTIONS.some((o) => o.value === currentTextFont)
+                    ? currentTextFont
+                    : TEXT_FONT_OPTIONS[0]!.value
+                }
+                onChange={(e) => {
+                  updateTextFormatting({ fontFamily: e.target.value });
+                  refocusTextEditorIfEditing();
+                }}
+                className="h-7 w-[112px] shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-1.5 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+              >
+                {TEXT_FONT_OPTIONS.map((opt) => (
+                  <option key={opt.label} value={opt.value} style={{ fontFamily: opt.value }}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+
+              {/* Font size stepper + selector */}
+              <div className="flex shrink-0 items-center rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-0.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    updateTextFormatting({
-                      clearFormatting: true,
-                      color: lightCanvas ? '#0f172a' : '#f8fafc',
-                    })
-                  }
-                  aria-label="Clear text formatting"
-                  title="Clear all formatting"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                  onClick={() => updateTextFormatting({ fontSize: Math.max(8, currentTextSize - 2) })}
+                  aria-label="Decrease text size"
+                  title="Decrease text size"
+                  className="inline-flex h-6 w-5 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
                 >
-                  <RemoveFormatting className="h-3.5 w-3.5" />
+                  <Minus className="h-3 w-3" />
+                </button>
+                <select
+                  aria-label="Text size"
+                  title="Text size"
+                  value={String(currentTextSize)}
+                  onChange={(e) => {
+                    updateTextFormatting({ fontSize: Number(e.target.value) });
+                    refocusTextEditorIfEditing();
+                  }}
+                  className="h-6 bg-transparent px-0.5 font-mono text-[11px] text-[var(--text-primary)] outline-none"
+                >
+                  {!TEXT_SIZE_OPTIONS.includes(currentTextSize) && (
+                    <option value={String(currentTextSize)}>{currentTextSize}</option>
+                  )}
+                  {TEXT_SIZE_OPTIONS.map((sz) => (
+                    <option key={sz} value={String(sz)}>
+                      {sz}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ fontSize: Math.min(144, currentTextSize + 2) })}
+                  aria-label="Increase text size"
+                  title="Increase text size"
+                  className="inline-flex h-6 w-5 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <Plus className="h-3 w-3" />
                 </button>
               </div>
 
-              {/* Row 2: Alignment, Lists, Indent, Line & Letter Spacing, Color, Highlight & Actions */}
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-subtle)] pt-1.5">
-                {/* Text Alignment */}
-                <div className="flex items-center gap-0.5" role="group" aria-label="Text alignment">
-                  <button
-                    type="button"
-                    onClick={() => updateTextFormatting({ align: 'left' })}
-                    aria-pressed={currentTextAlign === 'left'}
-                    aria-label="Align left"
-                    title="Align left"
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
-                      currentTextAlign === 'left'
-                        ? 'bg-[var(--accent-primary)] text-white'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <AlignLeft className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateTextFormatting({ align: 'center' })}
-                    aria-pressed={currentTextAlign === 'center'}
-                    aria-label="Align center"
-                    title="Align center"
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
-                      currentTextAlign === 'center'
-                        ? 'bg-[var(--accent-primary)] text-white'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <AlignCenter className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => updateTextFormatting({ align: 'right' })}
-                    aria-pressed={currentTextAlign === 'right'}
-                    aria-label="Align right"
-                    title="Align right"
-                    className={`inline-flex h-7 w-7 items-center justify-center rounded-md ${
-                      currentTextAlign === 'right'
-                        ? 'bg-[var(--accent-primary)] text-white'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <AlignRight className="h-3.5 w-3.5" />
-                  </button>
-                </div>
+              <div className="h-4 w-px shrink-0 bg-[var(--border-subtle)]" aria-hidden="true" />
 
-                <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-
-                {/* Lists & Indent */}
-                <div className="flex items-center gap-0.5" role="group" aria-label="Lists and indentation">
-                  <button
-                    type="button"
-                    onClick={() => transformTextContent('bullets')}
-                    aria-label="Bulleted list"
-                    title="Toggle bulleted list"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <List className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => transformTextContent('numbered')}
-                    aria-label="Numbered list"
-                    title="Toggle numbered list"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <ListOrdered className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => transformTextContent('checklist')}
-                    aria-label="Checklist"
-                    title="Toggle checklist"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <ListChecks className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => transformTextContent('outdent')}
-                    aria-label="Decrease indent"
-                    title="Decrease indent (Shift+Tab)"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <IndentDecrease className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => transformTextContent('indent')}
-                    aria-label="Increase indent"
-                    title="Increase indent (Tab)"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
-                  >
-                    <IndentIncrease className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-
-                {/* Line Spacing & Letter Spacing */}
-                <select
-                  aria-label="Line spacing"
-                  title="Line spacing"
-                  value={String(currentTextLineHeight)}
-                  onChange={(e) => {
-                    updateTextFormatting({ lineHeight: Number(e.target.value) });
-                    refocusTextEditorIfEditing();
-                  }}
-                  className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-1.5 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+              {/* Bold / Italic / Underline / Strikethrough */}
+              <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Text style">
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ fontWeight: currentTextBold ? 500 : 700 })}
+                  aria-pressed={currentTextBold}
+                  aria-label="Bold"
+                  title="Bold (Ctrl+B)"
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded ${
+                    currentTextBold
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
                 >
-                  {!TEXT_LINE_SPACING_OPTIONS.some((o) => o.value === currentTextLineHeight) && (
-                    <option value={String(currentTextLineHeight)}>{currentTextLineHeight}×</option>
-                  )}
-                  {TEXT_LINE_SPACING_OPTIONS.map((opt) => (
-                    <option key={opt.label} value={String(opt.value)}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Letter spacing"
-                  title="Letter spacing"
-                  value={String(currentTextLetterSpacing)}
-                  onChange={(e) => {
-                    updateTextFormatting({ letterSpacing: Number(e.target.value) });
-                    refocusTextEditorIfEditing();
-                  }}
-                  className="h-7 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-1.5 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+                  <Bold className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ italic: !currentTextItalic })}
+                  aria-pressed={currentTextItalic}
+                  aria-label="Italic"
+                  title="Italic (Ctrl+I)"
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded ${
+                    currentTextItalic
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
                 >
-                  {TEXT_LETTER_SPACING_OPTIONS.map((opt) => (
-                    <option key={opt.label} value={String(opt.value)}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  <Italic className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ underline: !currentTextUnderline })}
+                  aria-pressed={currentTextUnderline}
+                  aria-label="Underline"
+                  title="Underline (Ctrl+U)"
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded ${
+                    currentTextUnderline
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Underline className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ strikethrough: !currentTextStrikethrough })}
+                  aria-pressed={currentTextStrikethrough}
+                  aria-label="Strikethrough"
+                  title="Strikethrough (Ctrl+Shift+X)"
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded ${
+                    currentTextStrikethrough
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Strikethrough className="h-3.5 w-3.5" />
+                </button>
+              </div>
 
-                <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-
-                {/* Text Color Swatches + Custom Color Picker */}
-                <div className="flex items-center gap-1" role="group" aria-label="Text color">
-                  {paletteSwatches.map((swatch) => {
-                    const active = currentTextColor.toLowerCase() === swatch.color.toLowerCase();
-                    return (
-                      <button
-                        key={`txt-${swatch.ariaName}`}
-                        type="button"
-                        onClick={() => updateTextFormatting({ color: swatch.color })}
-                        aria-label={`Text color ${swatch.name}`}
-                        aria-pressed={active}
-                        title={`Text: ${swatch.name}`}
-                        className={`h-5 w-5 rounded-full border transition-transform ${
-                          active
-                            ? 'scale-110 border-[var(--text-primary)] ring-2 ring-[var(--accent-primary)]'
-                            : 'border-[var(--border-strong)] hover:scale-105'
-                        }`}
-                        style={{ backgroundColor: swatch.color }}
-                      />
-                    );
-                  })}
-                  <label
-                    title="Custom text color"
-                    className="relative flex h-5 w-5 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[var(--border-strong)]"
+              {/* Word-style Text Color (A) & Highlight Color popovers */}
+              <div className="relative flex shrink-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setTextPopover((p) => (p === 'color' ? null : 'color'))}
+                  aria-expanded={textPopover === 'color'}
+                  aria-label="Text color"
+                  title="Text color"
+                  className={`inline-flex h-6 w-7 flex-col items-center justify-center rounded ${
+                    textPopover === 'color'
+                      ? 'bg-[var(--bg-surface-hover)] ring-1 ring-[var(--accent-primary)]'
+                      : 'text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]'
+                  }`}
+                >
+                  <span className="text-[11px] font-bold leading-none">A</span>
+                  <span
+                    className="mt-0.5 h-1 w-4 rounded-sm border border-black/20"
+                    style={{ backgroundColor: currentTextColor }}
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTextPopover((p) => (p === 'highlight' ? null : 'highlight'))}
+                  aria-expanded={textPopover === 'highlight'}
+                  aria-label="Text highlight"
+                  title="Text highlight color"
+                  className={`inline-flex h-6 w-7 flex-col items-center justify-center rounded ${
+                    textPopover === 'highlight'
+                      ? 'bg-[var(--bg-surface-hover)] ring-1 ring-[var(--accent-primary)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Highlighter className="h-3 w-3" />
+                  <span
+                    className="mt-0.5 h-1 w-4 rounded-sm border border-[var(--border-strong)]"
                     style={{
-                      background:
-                        'conic-gradient(from 0deg, #ef4444, #84cc16, #facc15, #ec4899, #3b82f6, #ef4444)',
+                      backgroundColor:
+                        currentTextHighlight === 'transparent' ? 'transparent' : currentTextHighlight,
                     }}
+                  />
+                </button>
+
+                {textPopover === 'color' && (
+                  <div
+                    role="group"
+                    aria-label="Text color palette"
+                    className="absolute left-0 top-9 z-40 flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-float)]"
                   >
-                    <input
-                      type="color"
-                      aria-label="Custom text color picker"
-                      value={currentTextColor}
-                      onChange={(e) => updateTextFormatting({ color: e.target.value })}
-                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                    />
-                  </label>
-                </div>
+                    {paletteSwatches.map((swatch) => {
+                      const active = currentTextColor.toLowerCase() === swatch.color.toLowerCase();
+                      return (
+                        <button
+                          key={`txt-${swatch.ariaName}`}
+                          type="button"
+                          onClick={() => {
+                            updateTextFormatting({ color: swatch.color });
+                            setTextPopover(null);
+                          }}
+                          aria-label={`Text color ${swatch.name}`}
+                          aria-pressed={active}
+                          title={`Text: ${swatch.name}`}
+                          className={`h-5 w-5 rounded-full border transition-transform ${
+                            active
+                              ? 'scale-110 border-[var(--text-primary)] ring-2 ring-[var(--accent-primary)]'
+                              : 'border-[var(--border-strong)] hover:scale-105'
+                          }`}
+                          style={{ backgroundColor: swatch.color }}
+                        />
+                      );
+                    })}
+                    <label
+                      title="Custom text color"
+                      className="relative flex h-5 w-5 cursor-pointer items-center justify-center overflow-hidden rounded-full border border-[var(--border-strong)]"
+                      style={{
+                        background:
+                          'conic-gradient(from 0deg, #ef4444, #84cc16, #facc15, #ec4899, #3b82f6, #ef4444)',
+                      }}
+                    >
+                      <input
+                        type="color"
+                        aria-label="Custom text color picker"
+                        value={currentTextColor}
+                        onChange={(e) => updateTextFormatting({ color: e.target.value })}
+                        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      />
+                    </label>
+                  </div>
+                )}
 
-                <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-
-                {/* Text Highlight / Background Fill */}
-                <div className="flex items-center gap-1" role="group" aria-label="Text highlight">
-                  {TEXT_HIGHLIGHT_OPTIONS.map((hl) => {
-                    const active = currentTextHighlight === hl.value;
-                    return (
-                      <button
-                        key={hl.label}
-                        type="button"
-                        onClick={() => updateTextFormatting({ backgroundColor: hl.value })}
-                        aria-label={hl.label}
-                        aria-pressed={active}
-                        title={hl.label}
-                        className={`flex h-5 w-5 items-center justify-center rounded border text-[9px] font-bold transition-transform ${
-                          active
-                            ? 'scale-110 border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]'
-                            : 'border-[var(--border-strong)] hover:scale-105'
-                        }`}
-                        style={{
-                          backgroundColor:
-                            hl.value === 'transparent' ? 'transparent' : hl.value,
-                        }}
-                      >
-                        {hl.value === 'transparent' ? '∅' : ''}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Word count & selection actions when text element is selected */}
-                {activeTextTarget && !editingTextId && (
-                  <>
-                    <div className="h-5 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-                    <span
-                      title={`${activeTextWordCount} words`}
-                      className="px-1 font-mono text-[11px] text-[var(--text-muted)]"
-                    >
-                      {activeTextWordCount}w
-                    </span>
-                    <button
-                      type="button"
-                      onClick={duplicateSelected}
-                      aria-label="Duplicate selection"
-                      title="Duplicate (Ctrl+D)"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={toggleLockSelected}
-                      aria-label={isSelectedLocked ? 'Unlock selection' : 'Lock selection'}
-                      className="inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
-                    >
-                      {isSelectedLocked ? (
-                        <Lock className="h-3.5 w-3.5 text-amber-400" />
-                      ) : (
-                        <Unlock className="h-3.5 w-3.5" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={deleteSelected}
-                      aria-label="Delete selection"
-                      title="Delete (Del)"
-                      className="inline-flex h-7 w-7 items-center justify-center rounded text-red-400 hover:bg-red-500/15"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </>
+                {textPopover === 'highlight' && (
+                  <div
+                    role="group"
+                    aria-label="Text highlight palette"
+                    className="absolute left-0 top-9 z-40 flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] p-2 shadow-[var(--shadow-float)]"
+                  >
+                    {TEXT_HIGHLIGHT_OPTIONS.map((hl) => {
+                      const active = currentTextHighlight === hl.value;
+                      return (
+                        <button
+                          key={hl.label}
+                          type="button"
+                          onClick={() => {
+                            updateTextFormatting({ backgroundColor: hl.value });
+                            setTextPopover(null);
+                          }}
+                          aria-label={hl.label}
+                          aria-pressed={active}
+                          title={hl.label}
+                          className={`flex h-5 w-5 items-center justify-center rounded border text-[9px] font-bold transition-transform ${
+                            active
+                              ? 'scale-110 border-[var(--accent-primary)] ring-1 ring-[var(--accent-primary)]'
+                              : 'border-[var(--border-strong)] hover:scale-105'
+                          }`}
+                          style={{
+                            backgroundColor: hl.value === 'transparent' ? 'transparent' : hl.value,
+                          }}
+                        >
+                          {hl.value === 'transparent' ? '∅' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
+
+              <div className="h-4 w-px shrink-0 bg-[var(--border-subtle)]" aria-hidden="true" />
+
+              {/* Alignment */}
+              <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Text alignment">
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ align: 'left' })}
+                  aria-pressed={currentTextAlign === 'left'}
+                  aria-label="Align left"
+                  title="Align left"
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded ${
+                    currentTextAlign === 'left'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <AlignLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ align: 'center' })}
+                  aria-pressed={currentTextAlign === 'center'}
+                  aria-label="Align center"
+                  title="Align center"
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded ${
+                    currentTextAlign === 'center'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <AlignCenter className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateTextFormatting({ align: 'right' })}
+                  aria-pressed={currentTextAlign === 'right'}
+                  aria-label="Align right"
+                  title="Align right"
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded ${
+                    currentTextAlign === 'right'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <AlignRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="h-4 w-px shrink-0 bg-[var(--border-subtle)]" aria-hidden="true" />
+
+              {/* Lists & Indent */}
+              <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Lists and indentation">
+                <button
+                  type="button"
+                  onClick={() => transformTextContent('bullets')}
+                  aria-label="Bulleted list"
+                  title="Toggle bulleted list"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <List className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => transformTextContent('numbered')}
+                  aria-label="Numbered list"
+                  title="Toggle numbered list"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <ListOrdered className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => transformTextContent('checklist')}
+                  aria-label="Checklist"
+                  title="Toggle checklist"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <ListChecks className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => transformTextContent('outdent')}
+                  aria-label="Decrease indent"
+                  title="Decrease indent (Shift+Tab)"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <IndentDecrease className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => transformTextContent('indent')}
+                  aria-label="Increase indent"
+                  title="Increase indent (Tab)"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  <IndentIncrease className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="h-4 w-px shrink-0 bg-[var(--border-subtle)]" aria-hidden="true" />
+
+              {/* Line spacing, Letter spacing, Case & Clear */}
+              <select
+                aria-label="Line spacing"
+                title="Line spacing"
+                value={String(currentTextLineHeight)}
+                onChange={(e) => {
+                  updateTextFormatting({ lineHeight: Number(e.target.value) });
+                  refocusTextEditorIfEditing();
+                }}
+                className="h-7 shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-1 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+              >
+                {!TEXT_LINE_SPACING_OPTIONS.some((o) => o.value === currentTextLineHeight) && (
+                  <option value={String(currentTextLineHeight)}>{currentTextLineHeight}×</option>
+                )}
+                {TEXT_LINE_SPACING_OPTIONS.map((opt) => (
+                  <option key={opt.label} value={String(opt.value)}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Letter spacing"
+                title="Letter spacing"
+                value={String(currentTextLetterSpacing)}
+                onChange={(e) => {
+                  updateTextFormatting({ letterSpacing: Number(e.target.value) });
+                  refocusTextEditorIfEditing();
+                }}
+                className="hidden h-7 shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-1 font-mono text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)] xl:block"
+              >
+                {TEXT_LETTER_SPACING_OPTIONS.map((opt) => (
+                  <option key={opt.label} value={String(opt.value)}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Change text case"
+                title="Change case"
+                value=""
+                onChange={(e) => {
+                  const mode = e.target.value as TextTransformMode;
+                  if (mode) transformTextContent(mode);
+                  refocusTextEditorIfEditing();
+                }}
+                className="h-7 shrink-0 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-1 text-[11px] font-medium text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)]"
+              >
+                <option value="" disabled>
+                  Aa
+                </option>
+                <option value="sentence">Sentence case</option>
+                <option value="lower">lowercase</option>
+                <option value="upper">UPPERCASE</option>
+                <option value="title">Title Case</option>
+              </select>
+              <button
+                type="button"
+                onClick={() =>
+                  updateTextFormatting({
+                    clearFormatting: true,
+                    color: lightCanvas ? '#0f172a' : '#f8fafc',
+                  })
+                }
+                aria-label="Clear text formatting"
+                title="Clear all formatting"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+              >
+                <RemoveFormatting className="h-3.5 w-3.5" />
+              </button>
+
+              {/* Selection actions when text element is selected */}
+              {activeTextTarget && !editingTextId && (
+                <>
+                  <div className="h-4 w-px shrink-0 bg-[var(--border-subtle)]" aria-hidden="true" />
+                  <span
+                    title={`${activeTextWordCount} words`}
+                    className="hidden shrink-0 px-0.5 font-mono text-[10px] text-[var(--text-muted)] 2xl:inline"
+                  >
+                    {activeTextWordCount}w
+                  </span>
+                  <button
+                    type="button"
+                    onClick={duplicateSelected}
+                    aria-label="Duplicate selection"
+                    title="Duplicate (Ctrl+D)"
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleLockSelected}
+                    aria-label={isSelectedLocked ? 'Unlock selection' : 'Lock selection'}
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-[var(--bg-surface-hover)]"
+                  >
+                    {isSelectedLocked ? (
+                      <Lock className="h-3.5 w-3.5 text-amber-400" />
+                    ) : (
+                      <Unlock className="h-3.5 w-3.5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={deleteSelected}
+                    aria-label="Delete selection"
+                    title="Delete (Del)"
+                    className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-red-400 hover:bg-red-500/15"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </>
+              )}
             </div>
           )}
 
