@@ -650,33 +650,8 @@ export function EditorWorkspace() {
             ))}
           </div>
 
-          {/* Right: Save Status, Export, Present, Touch, Grid, Theme */}
+          {/* Right: History, Export, Present, Touch, Grid, Theme */}
           <div className="flex items-center gap-1">
-            <span
-              data-testid="save-status"
-              role="status"
-              aria-live="polite"
-              title={saveError ?? 'Local IndexedDB autosave status'}
-              className="hidden items-center gap-1 rounded-full bg-black/20 px-2 py-1 text-[11px] font-medium text-white lg:inline-flex"
-            >
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{
-                  backgroundColor:
-                    saveStatus === 'error'
-                      ? 'var(--status-error)'
-                      : saveStatus === 'saving'
-                        ? 'var(--status-saving)'
-                        : 'var(--status-saved)',
-                }}
-              />
-              {saveStatus === 'saving'
-                ? 'Saving...'
-                : saveStatus === 'error'
-                  ? 'Error'
-                  : 'Saved'}
-            </span>
-
             <button
               type="button"
               onClick={async () => {
@@ -1385,6 +1360,32 @@ export function EditorWorkspace() {
       {!presentationMode && (
         <footer className="flex h-10 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-secondary)]">
           <div className="flex items-center gap-3">
+            <span
+              data-testid="save-status"
+              role="status"
+              aria-live="polite"
+              title={saveError ?? 'Local IndexedDB autosave status'}
+              className="inline-flex w-20 shrink-0 items-center gap-1.5 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface-elevated)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)]"
+            >
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{
+                  backgroundColor:
+                    saveStatus === 'error'
+                      ? 'var(--status-error)'
+                      : saveStatus === 'saving'
+                        ? 'var(--status-saving)'
+                        : 'var(--status-saved)',
+                }}
+              />
+              <span>
+                {saveStatus === 'saving'
+                  ? 'Saving...'
+                  : saveStatus === 'error'
+                    ? 'Error'
+                    : 'Saved'}
+              </span>
+            </span>
             <span data-testid="element-count">{pageElements.length} strokes</span>
             {pages.length > 1 && (
               <div className="flex items-center gap-1">
