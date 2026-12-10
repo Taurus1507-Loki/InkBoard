@@ -20,8 +20,10 @@ import {
   buildTextDecoration,
   clampDpr,
   computeConnectorPoints,
+  computeContinuousPageLayout,
   computeSmartSnap,
   findNearestPort,
+  findSheetAtWorldPoint,
   getElementBBox,
   getStrokeSvgPath,
   hitTestBoxElement,
@@ -34,7 +36,9 @@ import {
   screenToWorld,
   snapValueToGrid,
   worldToScreen,
+  worldToSheetLocal,
   zoomToPoint,
+  type PageSheetRect,
   type SnapGuide,
 } from '@/core/geometry';
 import type {
@@ -669,7 +673,49 @@ const ConnectorElementNode = React.memo(function ConnectorElementNode({
   );
 });
 
-function PaperBackgroundLayer({ page, pdfDataUrl }: { page: Page; pdfDataUrl: string | null }) {
+const pdfPageUrlCache = new Map<string, string>();
+
+function usePdfPageDataUrl(
+  pdfAssetId?: string | null,
+  pdfPageIndex?: number | null,
+): string | null {
+  const cacheKey =
+    pdfAssetId && typeof pdfPageIndex === 'number' ? `${pdfAssetId}:${pdfPageIndex}` : null;
+  const [url, setUrl] = useState<string | null>(() =>
+    cacheKey ? (pdfPageUrlCache.get(cacheKey) ?? null) : null,
+  );
+
+  useEffect(() => {
+    if (!cacheKey || !pdfAssetId || typeof pdfPageIndex !== 'number') {
+      setUrl(null);
+      return;
+    }
+    const cached = pdfPageUrlCache.get(cacheKey);
+    if (cached) {
+      setUrl(cached);
+      return;
+    }
+    let cancelled = false;
+    void renderPdfPageToDataUrl(pdfAssetId, pdfPageIndex, 1.5).then((rendered) => {
+      if (rendered) pdfPageUrlCache.set(cacheKey, rendered);
+      if (!cancelled) setUrl(rendered);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cacheKey, pdfAssetId, pdfPageIndex]);
+
+  return url;
+}
+
+const PaperBackgroundLayer = React.memo(function PaperBackgroundLayer({
+  page,
+  isActive,
+}: {
+  page: Page;
+  isActive?: boolean;
+}) {
+  const pdfDataUrl = usePdfPageDataUrl(page.pdfAssetId, page.pdfPageIndex);
   const pdfImg = useHtmlImage(pdfDataUrl);
   const isDark = page.backgroundColor === '#1b1c1e';
   const lineColor = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
@@ -732,6 +778,8 @@ function PaperBackgroundLayer({ page, pdfDataUrl }: { page: Page; pdfDataUrl: st
         width={page.width}
         height={page.height}
         fill={page.backgroundColor}
+        stroke={isActive ? 'rgba(59, 130, 246, 0.55)' : undefined}
+        strokeWidth={isActive ? 2 : 0}
         shadowColor="rgba(0,0,0,0.4)"
         shadowBlur={18}
         shadowOffsetY={4}
@@ -743,7 +791,7 @@ function PaperBackgroundLayer({ page, pdfDataUrl }: { page: Page; pdfDataUrl: st
       {patternElements}
     </>
   );
-}
+});
 
 const SHAPE_TOOL_MAP: Partial<Record<string, ShapeKind>> = {
   rect: 'rounded-rect',
@@ -829,11 +877,6 @@ function computeResizedRect(
   return { x, y, width, height };
 }
 
-function isPointInsideFixedPage(pt: Point2D, page: Page | null): boolean {
-  if (!page || page.kind !== 'fixed') return true;
-  return pt.x >= 0 && pt.x <= page.width && pt.y >= 0 && pt.y <= page.height;
-}
-
 function clampPointToFixedPage(pt: Point2D, page: Page | null): Point2D {
   if (!page || page.kind !== 'fixed') return pt;
   return {
@@ -879,7 +922,6 @@ export function InkCanvas() {
   } | null>(null);
   const [laserTrail, setLaserTrail] = useState<Point2D[]>([]);
   const [spotlightPos, setSpotlightPos] = useState<Point2D | null>(null);
-  const [pdfDataUrl, setPdfDataUrl] = useState<string | null>(null);
   const [radialMenu, setRadialMenu] = useState<{
     pointerId: number;
     anchorScreen: Point2D;
@@ -919,6 +961,7 @@ export function InkCanvas() {
 
   const setCamera = useCanvasStore((s) => s.setCamera);
   const setStoreStageSize = useCanvasStore((s) => s.setStageSize);
+  const setActivePage = useCanvasStore((s) => s.setActivePage);
   const setActiveTool = useCanvasStore((s) => s.setActiveTool);
   const setInkColor = useCanvasStore((s) => s.setInkColor);
   const setSelectedIds = useCanvasStore((s) => s.setSelectedIds);
@@ -950,6 +993,17 @@ export function InkCanvas() {
     () => pages.find((p) => p.id === activePageId) ?? null,
     [pages, activePageId],
   );
+  const continuousLayout = useMemo(
+    () => computeContinuousPageLayout(pages, activePageId),
+    [pages, activePageId],
+  );
+  const activeSheetOffset = useMemo<Point2D>(
+    () =>
+      continuousLayout
+        ? { x: continuousLayout.activeSheet.x, y: continuousLayout.activeSheet.y }
+        : { x: 0, y: 0 },
+    [continuousLayout],
+  );
   const lightCanvas = useMemo(() => isCanvasLight(theme, activePage), [theme, activePage]);
   const effectiveInkColor = useMemo(
     () => resolveAdaptiveColor(inkColor, lightCanvas),
@@ -974,20 +1028,6 @@ export function InkCanvas() {
   }, []);
 
   useEffect(() => {
-    if (!activePage?.pdfAssetId || typeof activePage.pdfPageIndex !== 'number') {
-      setPdfDataUrl(null);
-      return;
-    }
-    let cancelled = false;
-    void renderPdfPageToDataUrl(activePage.pdfAssetId, activePage.pdfPageIndex, 1.5).then((url) => {
-      if (!cancelled) setPdfDataUrl(url);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activePage?.pdfAssetId, activePage?.pdfPageIndex]);
-
-  useEffect(() => {
     if (laserTrail.length === 0) return;
     const t = setTimeout(() => {
       setLaserTrail((prev) => prev.slice(Math.max(1, Math.floor(prev.length / 2))));
@@ -995,6 +1035,7 @@ export function InkCanvas() {
     return () => clearTimeout(t);
   }, [laserTrail]);
 
+  const interactionSheetRef = useRef<PageSheetRect | null>(null);
   const activePointersRef = useRef<Map<number, { x: number; y: number; type: string }>>(new Map());
   const activeDrawPointerIdRef = useRef<number | null>(null);
   const drawPointsRef = useRef<StrokePoint[]>([]);
@@ -1037,13 +1078,28 @@ export function InkCanvas() {
   const lastPenTimeRef = useRef<number>(0);
   const rafIdRef = useRef<number | null>(null);
 
+  const elementsByPageId = useMemo(() => {
+    const map = new Map<string, CanvasElement[]>();
+    for (const el of elements) {
+      if (!el.visible) continue;
+      let arr = map.get(el.pageId);
+      if (!arr) {
+        arr = [];
+        map.set(el.pageId, arr);
+      }
+      arr.push(el);
+    }
+    for (const arr of map.values()) {
+      arr.sort((a, b) => a.zIndex - b.zIndex);
+    }
+    return map;
+  }, [elements]);
+
   const pageElements = useMemo(() => {
-    const list = elements
-      .filter((el) => el.pageId === activePageId && el.visible)
-      .sort((a, b) => a.zIndex - b.zIndex);
+    const list = activePageId ? (elementsByPageId.get(activePageId) ?? []) : [];
     spatialIndexRef.current.rebuild(list);
     return list;
-  }, [elements, activePageId]);
+  }, [elementsByPageId, activePageId]);
 
   const selectedSet = useMemo(() => {
     const out = new Set(selectedIds);
@@ -1375,22 +1431,30 @@ export function InkCanvas() {
     return { x: clientX - rect.left, y: clientY - rect.top };
   };
 
-  const hitTestTopElement = (worldPt: Point2D): CanvasElement | null => {
+  const hitTestTopElement = (worldPt: Point2D, targetPageId?: string | null): CanvasElement | null => {
+    const list =
+      targetPageId && targetPageId !== activePageId
+        ? (elementsByPageId.get(targetPageId) ?? [])
+        : pageElements;
+    const lookupMap =
+      targetPageId && targetPageId !== activePageId
+        ? new Map(list.map((e) => [e.id, e]))
+        : liveElementsById;
     // Check non-frame elements top-down first so shapes inside frames select cleanly
-    for (let i = pageElements.length - 1; i >= 0; i--) {
-      const el = pageElements[i]!;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const el = list[i]!;
       if (el.type === 'frame' || el.type === 'group') continue;
       if (el.type === 'stroke') {
         if (hitTestStroke(el, worldPt, 10 / camera.zoom)) return el;
       } else if (el.type === 'connector') {
-        if (hitTestConnector(el, liveElementsById, worldPt, 10 / camera.zoom)) return el;
+        if (hitTestConnector(el, lookupMap, worldPt, 10 / camera.zoom)) return el;
       } else if (hitTestBoxElement(el, worldPt, 6 / camera.zoom)) {
         return el;
       }
     }
     // Check frames last (header or border)
-    for (let i = pageElements.length - 1; i >= 0; i--) {
-      const el = pageElements[i]!;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const el = list[i]!;
       if (el.type === 'frame' && hitTestBoxElement(el, worldPt, 4 / camera.zoom)) {
         return el;
       }
@@ -1398,9 +1462,13 @@ export function InkCanvas() {
     return null;
   };
 
-  const findTargetShapeForPort = (worldPt: Point2D): ShapeElement | null => {
-    for (let i = pageElements.length - 1; i >= 0; i--) {
-      const el = pageElements[i]!;
+  const findTargetShapeForPort = (worldPt: Point2D, targetPageId?: string | null): ShapeElement | null => {
+    const list =
+      targetPageId && targetPageId !== activePageId
+        ? (elementsByPageId.get(targetPageId) ?? [])
+        : pageElements;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const el = list[i]!;
       if (el.type === 'shape' && hitTestBoxElement(el, worldPt, 18 / camera.zoom)) {
         return el;
       }
@@ -1411,14 +1479,23 @@ export function InkCanvas() {
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).tagName === 'TEXTAREA') return;
     const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
+    const canvasWorld = screenToWorld(screenPt, camera);
 
     // ALWAYS commit any active text edit BEFORE handling canvas pointerdown
     // (pointerdown fires before textarea onBlur, so never unmount the textarea before saving textDraft!)
     if (editingTextId) {
       commitActiveTextEdit();
       if (activeTool === 'select') {
-        const clickWorld = screenToWorld(screenPt, camera);
-        const hitAfterCommit = hitTestTopElement(clickWorld);
+        const clickedSheetAfterEdit = continuousLayout
+          ? findSheetAtWorldPoint(continuousLayout, canvasWorld)
+          : null;
+        const clickLocal = clickedSheetAfterEdit
+          ? worldToSheetLocal(canvasWorld, clickedSheetAfterEdit)
+          : { x: canvasWorld.x - activeSheetOffset.x, y: canvasWorld.y - activeSheetOffset.y };
+        const hitAfterCommit = hitTestTopElement(
+          clickLocal,
+          clickedSheetAfterEdit?.pageId ?? activePageId,
+        );
         if (!hitAfterCommit) {
           setSelectedIds([]);
           return;
@@ -1427,7 +1504,7 @@ export function InkCanvas() {
     }
 
     // Right-click & hold opens the Radial Tool Meter right under the cursor!
-    // If right-clicking directly on an unselected figure/text/line/stroke, auto-select it so Delete & Color work immediately!
+    // If right-clicking directly on an unselected figure/text/line/stroke on any page, auto-select it so Delete & Color work immediately!
     if (e.button === 2 && e.pointerType === 'mouse') {
       e.preventDefault();
       try {
@@ -1435,16 +1512,28 @@ export function InkCanvas() {
       } catch {
         // Synthetic pointer events
       }
-      const anchorWorld = screenToWorld(screenPt, camera);
-      const hitOnRightClick = hitTestTopElement(anchorWorld);
-      if (hitOnRightClick && !selectedSet.has(hitOnRightClick.id)) {
+      const rightSheet = continuousLayout
+        ? findSheetAtWorldPoint(continuousLayout, canvasWorld)
+        : null;
+      if (rightSheet && rightSheet.pageId !== activePageId) {
+        setActivePage(rightSheet.pageId, { scrollIntoView: false });
+      }
+      const targetSheet = rightSheet ?? continuousLayout?.activeSheet ?? null;
+      const anchorLocal = targetSheet
+        ? clampPointToFixedPage(worldToSheetLocal(canvasWorld, targetSheet), targetSheet.page)
+        : canvasWorld;
+      const hitOnRightClick = hitTestTopElement(
+        anchorLocal,
+        targetSheet?.pageId ?? activePageId,
+      );
+      if (hitOnRightClick && (rightSheet?.pageId !== activePageId || !selectedSet.has(hitOnRightClick.id))) {
         setSelectedIds([hitOnRightClick.parentId ?? hitOnRightClick.id]);
       }
       const nextRadial = {
         pointerId: e.pointerId,
         anchorScreen: screenPt,
         currentScreen: screenPt,
-        anchorWorld,
+        anchorWorld: anchorLocal,
         expandedSub: null as 'figures' | 'colors' | null,
       };
       radialMenuRef.current = nextRadial;
@@ -1452,42 +1541,54 @@ export function InkCanvas() {
       return;
     }
 
-    // On fixed notebook pages, clicking/dragging OUTSIDE the page sheet pans the page smoothly
-    // (up, down, left, right) and blocks creating text, ink, figures, arrows, lines, or frames outside!
-    if (
-      activePage?.kind === 'fixed' &&
-      (e.button === 0 || e.pointerType !== 'mouse')
-    ) {
-      const clickWorld = screenToWorld(screenPt, camera);
+    // Resolve which fixed page sheet (if any) the user clicked on in continuous multi-page layout
+    let targetSheet: PageSheetRect | null = continuousLayout?.activeSheet ?? null;
+    let targetPageId: string | null = activePageId;
+    let switchedPageOnClick = false;
+    if (continuousLayout && (e.button === 0 || e.pointerType !== 'mouse')) {
+      const activeLocal = worldToSheetLocal(canvasWorld, continuousLayout.activeSheet);
       const handleHitR = 14 / camera.zoom;
       const onRotateKnob =
         activeTool === 'select' &&
         ((rotateHandlePos &&
-          Math.hypot(rotateHandlePos.x - clickWorld.x, rotateHandlePos.y - clickWorld.y) <=
+          Math.hypot(rotateHandlePos.x - activeLocal.x, rotateHandlePos.y - activeLocal.y) <=
             handleHitR) ||
           (selectedConnectorHandles &&
             Math.hypot(
-              selectedConnectorHandles.rotateKnob.x - clickWorld.x,
-              selectedConnectorHandles.rotateKnob.y - clickWorld.y,
+              selectedConnectorHandles.rotateKnob.x - activeLocal.x,
+              selectedConnectorHandles.rotateKnob.y - activeLocal.y,
             ) <= handleHitR));
-      if (!onRotateKnob && !isPointInsideFixedPage(clickWorld, activePage)) {
-        e.preventDefault();
-        try {
-          e.currentTarget.setPointerCapture(e.pointerId);
-        } catch {
-          // Synthetic pointer events
+      if (!onRotateKnob) {
+        const clickedSheet = findSheetAtWorldPoint(continuousLayout, canvasWorld);
+        if (!clickedSheet) {
+          // Clicking/dragging outside any fixed page (desk or gap) pans smoothly and blocks creating content outside!
+          e.preventDefault();
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // Synthetic pointer events
+          }
+          panStartRef.current = { screen: screenPt, camera: { x: camera.x, y: camera.y } };
+          setIsPanning(true);
+          return;
         }
-        panStartRef.current = { screen: screenPt, camera: { x: camera.x, y: camera.y } };
-        setIsPanning(true);
-        return;
+        targetSheet = clickedSheet;
+        targetPageId = clickedSheet.pageId;
+        if (clickedSheet.pageId !== activePageId) {
+          switchedPageOnClick = true;
+          setActivePage(clickedSheet.pageId, { scrollIntoView: false });
+        }
       }
     }
+
+    interactionSheetRef.current = targetSheet;
+    const worldPt = targetSheet ? worldToSheetLocal(canvasWorld, targetSheet) : canvasWorld;
 
     // Handle Text tool BEFORE setPointerCapture so clicking creates/edits & focuses the editor cleanly!
     if (activeTool === 'text' && (e.button === 0 || e.pointerType !== 'mouse')) {
       e.preventDefault();
-      const worldPt = screenToWorld(screenPt, camera);
-      const hit = hitTestTopElement(worldPt);
+      interactionSheetRef.current = null;
+      const hit = hitTestTopElement(worldPt, targetPageId);
       if (hit && (hit.type === 'text' || (hit.type === 'shape' && hit.shapeKind === 'sticky')) && !hit.locked) {
         setSelectedIds([hit.id]);
         setEditingTextId(hit.id);
@@ -1499,10 +1600,10 @@ export function InkCanvas() {
 
     // Handle double-click on existing text or sticky note/shape in Select mode BEFORE setPointerCapture so focus is never stolen
     if (activeTool === 'select' && e.detail >= 2 && (e.button === 0 || e.pointerType !== 'mouse')) {
-      const worldPt = screenToWorld(screenPt, camera);
-      const hit = hitTestTopElement(worldPt);
+      const hit = hitTestTopElement(worldPt, targetPageId);
       if (hit && (hit.type === 'text' || hit.type === 'shape') && !hit.locked) {
         e.preventDefault();
+        interactionSheetRef.current = null;
         pendingTextEditIdRef.current = null;
         dragSelectStartRef.current = null;
         setSelectedIds([hit.id]);
@@ -1564,8 +1665,6 @@ export function InkCanvas() {
 
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 
-    const worldPt = screenToWorld(screenPt, camera);
-
     if (activeTool === 'laser') {
       activeDrawPointerIdRef.current = e.pointerId;
       setLaserTrail([worldPt]);
@@ -1575,7 +1674,7 @@ export function InkCanvas() {
     if (activeTool === 'connector' || activeTool === 'arrow' || activeTool === 'line') {
       activeDrawPointerIdRef.current = e.pointerId;
       const isPlainLine = activeTool === 'line';
-      const srcShape = isPlainLine ? null : findTargetShapeForPort(worldPt);
+      const srcShape = isPlainLine ? null : findTargetShapeForPort(worldPt, targetPageId);
       if (srcShape) {
         const nearest = findNearestPort(srcShape, worldPt);
         setConnectorDraft({
@@ -1632,8 +1731,8 @@ export function InkCanvas() {
     }
 
     if (activeTool === 'select') {
-      // 1a. Check Line/Arrow Rotation Knob & Endpoint Handles FIRST!
-      if (selectedConnectorHandles) {
+      // 1a. Check Line/Arrow Rotation Knob & Endpoint Handles FIRST (only if staying on active page)!
+      if (!switchedPageOnClick && selectedConnectorHandles) {
         const hitR = 13 / camera.zoom;
         const { element: conn, start, end, waypoints, mid, rotateKnob } = selectedConnectorHandles;
         if (Math.hypot(rotateKnob.x - worldPt.x, rotateKnob.y - worldPt.y) <= hitR) {
@@ -1684,7 +1783,7 @@ export function InkCanvas() {
       }
 
       // 1b. Check interactive Rotation Handle for figures/text!
-      if (resizableElement && resizableBox && rotateHandlePos) {
+      if (!switchedPageOnClick && resizableElement && resizableBox && rotateHandlePos) {
         const rotHitRadius = 13 / camera.zoom;
         if (Math.hypot(rotateHandlePos.x - worldPt.x, rotateHandlePos.y - worldPt.y) <= rotHitRadius) {
           activeDrawPointerIdRef.current = e.pointerId;
@@ -1701,8 +1800,8 @@ export function InkCanvas() {
         }
       }
 
-      // 1b. Check corner/edge resize handles for direct box resizing!
-      if (resizableElement && resizableBox) {
+      // 1c. Check corner/edge resize handles for direct box resizing!
+      if (!switchedPageOnClick && resizableElement && resizableBox) {
         const handleHitRadius = 11 / camera.zoom;
         const hitHandle = resizeHandles.find(
           (h) => Math.hypot(h.x - worldPt.x, h.y - worldPt.y) <= handleHitRadius,
@@ -1720,8 +1819,8 @@ export function InkCanvas() {
         }
       }
 
-      // 2. Hit-test canvas elements
-      const hit = hitTestTopElement(worldPt);
+      // 2. Hit-test canvas elements on the clicked page
+      const hit = hitTestTopElement(worldPt, targetPageId);
       if (hit) {
         if (e.detail >= 2 && hit.type === 'text' && !hit.locked) {
           setSelectedIds([hit.id]);
@@ -1734,18 +1833,19 @@ export function InkCanvas() {
         }
         const effectiveId = hit.parentId ?? hit.id;
         const wasAlreadySoleSelectedEditable =
+          !switchedPageOnClick &&
           !e.shiftKey &&
           !hit.locked &&
           (hit.type === 'text' || (hit.type === 'shape' && hit.shapeKind === 'sticky')) &&
           selectedIds.length === 1 &&
           selectedIds[0] === hit.id;
         pendingTextEditIdRef.current = wasAlreadySoleSelectedEditable ? hit.id : null;
-        if (e.shiftKey) {
+        if (e.shiftKey && !switchedPageOnClick) {
           const next = selectedIds.includes(effectiveId)
             ? selectedIds.filter((id) => id !== effectiveId)
             : [...selectedIds, effectiveId];
           setSelectedIds(next);
-        } else if (!selectedSet.has(hit.id)) {
+        } else if (switchedPageOnClick || !selectedSet.has(hit.id)) {
           setSelectedIds([effectiveId]);
         }
         if (!hit.locked) {
@@ -1843,10 +1943,16 @@ export function InkCanvas() {
       return;
     }
 
-    const worldPt = screenToWorld(screenPt, camera);
-    const clampedWorldPt = clampPointToFixedPage(worldPt, activePage);
-    if (activePage?.kind === 'fixed') {
-      const outside = !isPointInsideFixedPage(worldPt, activePage);
+    const canvasWorld = screenToWorld(screenPt, camera);
+    const activeInteractionSheet = interactionSheetRef.current ?? continuousLayout?.activeSheet ?? null;
+    const worldPt = activeInteractionSheet
+      ? worldToSheetLocal(canvasWorld, activeInteractionSheet)
+      : canvasWorld;
+    const clampedWorldPt = activeInteractionSheet
+      ? clampPointToFixedPage(worldPt, activeInteractionSheet.page)
+      : worldPt;
+    if (continuousLayout) {
+      const outside = !findSheetAtWorldPoint(continuousLayout, canvasWorld);
       if (outside !== hoverOutsidePage) setHoverOutsidePage(outside);
     } else if (hoverOutsidePage) {
       setHoverOutsidePage(false);
@@ -1991,7 +2097,7 @@ export function InkCanvas() {
             x: shapeDraft.start.x + (dx >= 0 ? side : -side),
             y: shapeDraft.start.y + (dy >= 0 ? side : -side),
           },
-          activePage,
+          activeInteractionSheet?.page ?? activePage,
         );
       }
       setShapeDraft({ ...shapeDraft, end: nextEnd });
@@ -2021,7 +2127,11 @@ export function InkCanvas() {
       const samples = coalesced.length > 0 ? coalesced : [nativeEvent];
       for (const sample of samples) {
         const sp = getLocalScreenPoint(sample.clientX, sample.clientY);
-        const wp = clampPointToFixedPage(screenToWorld(sp, camera), activePage);
+        const sampleCanvasWorld = screenToWorld(sp, camera);
+        const sampleLocal = activeInteractionSheet
+          ? worldToSheetLocal(sampleCanvasWorld, activeInteractionSheet)
+          : sampleCanvasWorld;
+        const wp = clampPointToFixedPage(sampleLocal, activeInteractionSheet?.page ?? activePage);
         const pressure =
           drawUsedRealPressureRef.current && Number.isFinite(sample.pressure)
             ? Math.max(0.05, Math.min(1, sample.pressure))
@@ -2305,6 +2415,9 @@ export function InkCanvas() {
     } else {
       pendingTextEditIdRef.current = null;
     }
+    if (activePointersRef.current.size === 0) {
+      interactionSheetRef.current = null;
+    }
   };
 
   useEffect(() => {
@@ -2312,9 +2425,35 @@ export function InkCanvas() {
     if (!el) return;
     const onNativeWheel = (e: WheelEvent) => {
       e.preventDefault();
+      const state = useCanvasStore.getState();
+      const cur = state.camera;
+      const layout = computeContinuousPageLayout(state.pages, state.activePageId);
+
+      // On multi-page fixed notebooks, plain wheel glides smoothly page-by-page along the active orientation axis;
+      // Ctrl+Wheel (or trackpad pinch) always zooms around cursor!
+      if (layout && layout.sheets.length > 1 && !e.ctrlKey && !e.metaKey) {
+        if (layout.direction === 'horizontal') {
+          const primaryDelta =
+            Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+          const secondaryDelta =
+            Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaY : 0;
+          setCamera({
+            ...cur,
+            x: cur.x - primaryDelta,
+            y: cur.y - secondaryDelta,
+          });
+        } else {
+          setCamera({
+            ...cur,
+            x: cur.x - e.deltaX,
+            y: cur.y - e.deltaY,
+          });
+        }
+        return;
+      }
+
       const rect = el.getBoundingClientRect();
       const screenPt = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-      const cur = useCanvasStore.getState().camera;
       const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
       setCamera(zoomToPoint(cur, screenPt, cur.zoom * factor));
     };
@@ -2366,8 +2505,145 @@ export function InkCanvas() {
               : 'cursor-crosshair';
 
   const textEditorScreenPos = editingTextEl
-    ? worldToScreen({ x: editingTextEl.transform.x, y: editingTextEl.transform.y }, camera)
+    ? worldToScreen(
+        {
+          x: editingTextEl.transform.x + activeSheetOffset.x,
+          y: editingTextEl.transform.y + activeSheetOffset.y,
+        },
+        camera,
+      )
     : null;
+
+  const renderElementNode = (
+    rawEl: CanvasElement,
+    sheetPage: Page | null,
+    sheetLightCanvas: boolean,
+    sheetElementsMap: Map<string, CanvasElement>,
+    isActiveSheet: boolean,
+  ) => {
+    let el = rawEl;
+    if (isActiveSheet && resizePreview && resizePreview.elementId === rawEl.id) {
+      el = {
+        ...el,
+        transform: {
+          ...el.transform,
+          x: resizePreview.rect.x,
+          y: resizePreview.rect.y,
+          width: resizePreview.rect.width,
+          height: resizePreview.rect.height,
+        },
+      };
+    }
+    if (isActiveSheet && rotatePreview && rotatePreview.elementId === rawEl.id) {
+      el = {
+        ...el,
+        transform: {
+          ...el.transform,
+          rotation: rotatePreview.rotation,
+        },
+      };
+    }
+    const isSel = isActiveSheet && selectedSet.has(el.id);
+    const effectiveDrag =
+      !isActiveSheet || (resizePreview && resizePreview.elementId === el.id) ? null : dragOffset;
+    if (el.type === 'frame') {
+      return (
+        <FrameElementNode key={el.id} el={el} selected={isSel} dragOffset={effectiveDrag} />
+      );
+    }
+    if (el.type === 'stroke') {
+      return (
+        <CommittedStrokeNode
+          key={el.id}
+          stroke={el}
+          selected={isSel}
+          dragOffset={effectiveDrag}
+          lightCanvas={sheetLightCanvas}
+        />
+      );
+    }
+    if (el.type === 'text') {
+      const maxPageWidth =
+        sheetPage?.kind === 'fixed'
+          ? Math.max(60, sheetPage.width - el.transform.x - 20)
+          : undefined;
+      return (
+        <TextElementNode
+          key={el.id}
+          el={el}
+          selected={isSel}
+          hiddenForEdit={isActiveSheet && el.id === editingTextId}
+          dragOffset={effectiveDrag}
+          lightCanvas={sheetLightCanvas}
+          maxPageWidth={maxPageWidth}
+        />
+      );
+    }
+    if (el.type === 'image') {
+      return (
+        <AssetImageNode key={el.id} el={el} selected={isSel} dragOffset={effectiveDrag} />
+      );
+    }
+    if (el.type === 'shape') {
+      return (
+        <ShapeElementNode
+          key={el.id}
+          el={el}
+          selected={isSel}
+          hiddenLabelForEdit={isActiveSheet && el.id === editingTextId}
+          dragOffset={effectiveDrag}
+          showPorts={isActiveSheet && activeTool === 'connector'}
+          lightCanvas={sheetLightCanvas}
+        />
+      );
+    }
+    if (el.type === 'connector') {
+      const effectiveConn =
+        isActiveSheet && connectorEditPreview && connectorEditPreview.elementId === el.id
+          ? {
+              ...el,
+              startBinding: {
+                elementId: null,
+                portId: null,
+                fallbackPoint: connectorEditPreview.start,
+              },
+              endBinding: {
+                elementId: null,
+                portId: null,
+                fallbackPoint: connectorEditPreview.end,
+              },
+              waypoints: connectorEditPreview.waypoints,
+              routing:
+                connectorEditPreview.waypoints.length > 0 ? el.routing : ('straight' as const),
+            }
+          : el;
+      return (
+        <ConnectorElementNode
+          key={el.id}
+          el={effectiveConn}
+          elementsById={sheetElementsMap}
+          selected={isSel}
+          dragOffset={
+            !isActiveSheet || (connectorEditPreview && connectorEditPreview.elementId === el.id)
+              ? null
+              : effectiveDrag
+          }
+          lightCanvas={sheetLightCanvas}
+        />
+      );
+    }
+    if (el.type === 'code-diagram') {
+      return (
+        <CodeDiagramElementNode
+          key={el.id}
+          el={el}
+          selected={isSel}
+          dragOffset={effectiveDrag}
+        />
+      );
+    }
+    return null;
+  };
 
   return (
     <div
@@ -2405,11 +2681,38 @@ export function InkCanvas() {
         scaleY={camera.zoom}
         pixelRatio={dpr}
       >
-        {/* Layer 0: Paper Sheet / PDF / Infinite Grid */}
+        {/* Layer 0: Paper Sheets (continuous one-by-one Portrait vertical / Landscape horizontal) or Infinite Grid */}
         <Layer listening={false}>
-          {activePage?.kind === 'fixed' && (
-            <PaperBackgroundLayer page={activePage} pdfDataUrl={pdfDataUrl} />
-          )}
+          {continuousLayout &&
+            continuousLayout.sheets.map((sheet) => {
+              const isAct = sheet.pageId === activePageId;
+              const labelFontSize = Math.max(10, 12 / Math.max(0.55, Math.min(camera.zoom, 1.4)));
+              return (
+                <Group key={`sheet-bg-${sheet.pageId}`} x={sheet.x} y={sheet.y} listening={false}>
+                  {continuousLayout.sheets.length > 1 && (
+                    <KonvaText
+                      x={4}
+                      y={-(labelFontSize + 8)}
+                      text={`${sheet.index + 1}. ${sheet.page.title ?? `Page ${sheet.index + 1}`}`}
+                      fontSize={labelFontSize}
+                      fontStyle={isAct ? 'bold' : 'normal'}
+                      fill={
+                        isAct
+                          ? '#60a5fa'
+                          : theme === 'dark'
+                            ? 'rgba(203, 213, 225, 0.72)'
+                            : 'rgba(71, 85, 105, 0.8)'
+                      }
+                      listening={false}
+                    />
+                  )}
+                  <PaperBackgroundLayer
+                    page={sheet.page}
+                    isActive={isAct && continuousLayout.sheets.length > 1}
+                  />
+                </Group>
+              );
+            })}
           {gridLines.map((pts, idx) => (
             <Line
               key={idx}
@@ -2423,141 +2726,42 @@ export function InkCanvas() {
         </Layer>
 
         {/* Layer 1: Committed Frames, Shapes, Connectors, Strokes, Text, Images */}
-        <Layer
-          listening={false}
-          clipX={activePage?.kind === 'fixed' ? 0 : undefined}
-          clipY={activePage?.kind === 'fixed' ? 0 : undefined}
-          clipWidth={activePage?.kind === 'fixed' ? activePage.width : undefined}
-          clipHeight={activePage?.kind === 'fixed' ? activePage.height : undefined}
-        >
-          {visibleElements.map((rawEl) => {
-            let el = rawEl;
-            if (resizePreview && resizePreview.elementId === rawEl.id) {
-              el = {
-                ...el,
-                transform: {
-                  ...el.transform,
-                  x: resizePreview.rect.x,
-                  y: resizePreview.rect.y,
-                  width: resizePreview.rect.width,
-                  height: resizePreview.rect.height,
-                },
-              };
-            }
-            if (rotatePreview && rotatePreview.elementId === rawEl.id) {
-              el = {
-                ...el,
-                transform: {
-                  ...el.transform,
-                  rotation: rotatePreview.rotation,
-                },
-              };
-            }
-            const isSel = selectedSet.has(el.id);
-            const effectiveDrag =
-              resizePreview && resizePreview.elementId === el.id ? null : dragOffset;
-            if (el.type === 'frame') {
-              return (
-                <FrameElementNode key={el.id} el={el} selected={isSel} dragOffset={effectiveDrag} />
-              );
-            }
-            if (el.type === 'stroke') {
-              return (
-                <CommittedStrokeNode
-                  key={el.id}
-                  stroke={el}
-                  selected={isSel}
-                  dragOffset={effectiveDrag}
-                  lightCanvas={lightCanvas}
-                />
-              );
-            }
-            if (el.type === 'text') {
-              const maxPageWidth =
-                activePage?.kind === 'fixed'
-                  ? Math.max(60, activePage.width - el.transform.x - 20)
-                  : undefined;
-              return (
-                <TextElementNode
-                  key={el.id}
-                  el={el}
-                  selected={isSel}
-                  hiddenForEdit={el.id === editingTextId}
-                  dragOffset={effectiveDrag}
-                  lightCanvas={lightCanvas}
-                  maxPageWidth={maxPageWidth}
-                />
-              );
-            }
-            if (el.type === 'image') {
-              return (
-                <AssetImageNode key={el.id} el={el} selected={isSel} dragOffset={effectiveDrag} />
-              );
-            }
-            if (el.type === 'shape') {
-              return (
-                <ShapeElementNode
-                  key={el.id}
-                  el={el}
-                  selected={isSel}
-                  hiddenLabelForEdit={el.id === editingTextId}
-                  dragOffset={effectiveDrag}
-                  showPorts={activeTool === 'connector'}
-                  lightCanvas={lightCanvas}
-                />
-              );
-            }
-            if (el.type === 'connector') {
-              const effectiveConn =
-                connectorEditPreview && connectorEditPreview.elementId === el.id
-                  ? {
-                      ...el,
-                      startBinding: {
-                        elementId: null,
-                        portId: null,
-                        fallbackPoint: connectorEditPreview.start,
-                      },
-                      endBinding: {
-                        elementId: null,
-                        portId: null,
-                        fallbackPoint: connectorEditPreview.end,
-                      },
-                      waypoints: connectorEditPreview.waypoints,
-                      routing:
-                        connectorEditPreview.waypoints.length > 0 ? el.routing : ('straight' as const),
-                    }
-                  : el;
-              return (
-                <ConnectorElementNode
-                  key={el.id}
-                  el={effectiveConn}
-                  elementsById={liveElementsById}
-                  selected={isSel}
-                  dragOffset={
-                    connectorEditPreview && connectorEditPreview.elementId === el.id
-                      ? null
-                      : effectiveDrag
-                  }
-                  lightCanvas={lightCanvas}
-                />
-              );
-            }
-            if (el.type === 'code-diagram') {
-              return (
-                <CodeDiagramElementNode
-                  key={el.id}
-                  el={el}
-                  selected={isSel}
-                  dragOffset={effectiveDrag}
-                />
-              );
-            }
-            return null;
-          })}
+        <Layer listening={false}>
+          {continuousLayout
+            ? continuousLayout.sheets.map((sheet) => {
+                const isAct = sheet.pageId === activePageId;
+                const sheetEls = isAct
+                  ? visibleElements
+                  : (elementsByPageId.get(sheet.pageId) ?? []);
+                const sheetLight = isCanvasLight(theme, sheet.page);
+                const sheetMap = isAct
+                  ? liveElementsById
+                  : new Map(sheetEls.map((item) => [item.id, item]));
+                return (
+                  <Group
+                    key={`sheet-els-${sheet.pageId}`}
+                    x={sheet.x}
+                    y={sheet.y}
+                    clipX={0}
+                    clipY={0}
+                    clipWidth={sheet.width}
+                    clipHeight={sheet.height}
+                    listening={false}
+                  >
+                    {sheetEls.map((rawEl) =>
+                      renderElementNode(rawEl, sheet.page, sheetLight, sheetMap, isAct),
+                    )}
+                  </Group>
+                );
+              })
+            : visibleElements.map((rawEl) =>
+                renderElementNode(rawEl, activePage, lightCanvas, liveElementsById, true),
+              )}
         </Layer>
 
         {/* Layer 2: Transient Live Ink, Corner Resize Handles, Square Lasso/Marquee, Snap Guides */}
         <Layer ref={liveLayerRef} listening={false}>
+          <Group x={activeSheetOffset.x} y={activeSheetOffset.y} listening={false}>
           <Path
             ref={liveStrokePathRef}
             data=""
@@ -2845,6 +3049,7 @@ export function InkCanvas() {
               listening={false}
             />
           )}
+          </Group>
         </Layer>
       </Stage>
 
@@ -2963,7 +3168,10 @@ export function InkCanvas() {
       {/* Inline Editor Inside Sticky Note or Shape Label */}
       {editingShapeEl && (() => {
         const shapeScreenPos = worldToScreen(
-          { x: editingShapeEl.transform.x, y: editingShapeEl.transform.y },
+          {
+            x: editingShapeEl.transform.x + activeSheetOffset.x,
+            y: editingShapeEl.transform.y + activeSheetOffset.y,
+          },
           camera,
         );
         const isSticky = editingShapeEl.shapeKind === 'sticky';

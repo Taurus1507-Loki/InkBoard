@@ -263,6 +263,16 @@ export function PageSidebar() {
               <option value="landscape">Landscape</option>
             </select>
           </div>
+          {activePage.kind === 'fixed' && (
+            <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+              <span>Canvas page flow</span>
+              <span className="font-medium text-[var(--text-secondary)]">
+                {activePage.orientation === 'landscape'
+                  ? 'Horizontal (left → right)'
+                  : 'Vertical (top → bottom)'}
+              </span>
+            </div>
+          )}
 
           {(activePage.sizePreset === 'custom' || activePage.kind === 'infinite') && (
             <div className="space-y-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/70 p-2">

@@ -12,12 +12,16 @@ import {
   applyStraightLineConstraint,
   applyTextContentTransform,
   buildTextDecoration,
+  clampContinuousPagesCamera,
   clampDpr,
   clampFixedPageCamera,
+  computeContinuousPageLayout,
   computeFitViewport,
   computeFixedPageFitViewport,
   computePointsBBox,
+  computeSheetFitViewport,
   countWords,
+  findSheetAtWorldPoint,
   getDefaultPaletteSwatches,
   getStrokeSvgPath,
   hitTestStroke,
@@ -25,6 +29,7 @@ import {
   screenToWorld,
   splitStrokeByEraser,
   worldToScreen,
+  worldToSheetLocal,
   zoomToPoint,
 } from '@/core/geometry';
 import {
@@ -320,5 +325,58 @@ describe('CommandHistory undo/redo transactions', () => {
     expect(rightTopOuter).not.toBeNull();
     expect(getRadialColorSubs(false)[rightTopOuter!]?.name).toBe('White');
     expect(getRadialColorSubs(true)[rightTopOuter!]?.name).toBe('Black');
+  });
+
+  it('lays out fixed notebook pages continuously one-by-one: vertical in portrait mode, horizontal in landscape mode', () => {
+    const now = Date.now();
+    const makePage = (id: string, order: number, orientation: 'portrait' | 'landscape') => ({
+      id,
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileId: 'f1',
+      order,
+      title: `Page ${order + 1}`,
+      bookmarked: false,
+      kind: 'fixed' as const,
+      sizePreset: 'A4' as const,
+      width: orientation === 'landscape' ? 1123 : 794,
+      height: orientation === 'landscape' ? 794 : 1123,
+      orientation,
+      template: 'grid' as const,
+      backgroundColor: '#ffffff',
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Portrait mode -> vertical stack (top-to-bottom)
+    const portraitPages = [makePage('p1', 0, 'portrait'), makePage('p2', 1, 'portrait')];
+    const vLayout = computeContinuousPageLayout(portraitPages, 'p1', 48)!;
+    expect(vLayout.direction).toBe('vertical');
+    expect(vLayout.sheets[0]).toMatchObject({ x: 0, y: 0, width: 794, height: 1123 });
+    expect(vLayout.sheets[1]).toMatchObject({ x: 0, y: 1123 + 48, width: 794, height: 1123 });
+    expect(vLayout.totalWidth).toBe(794);
+    expect(vLayout.totalHeight).toBe(1123 * 2 + 48);
+
+    // Hit-testing finds Page 1, null inside the 48px gap, and Page 2 with local coords
+    expect(findSheetAtWorldPoint(vLayout, { x: 200, y: 300 })?.pageId).toBe('p1');
+    expect(findSheetAtWorldPoint(vLayout, { x: 200, y: 1140 })).toBeNull();
+    const hitP2 = findSheetAtWorldPoint(vLayout, { x: 200, y: 1200 })!;
+    expect(hitP2.pageId).toBe('p2');
+    expect(worldToSheetLocal({ x: 200, y: 1200 }, hitP2)).toEqual({ x: 200, y: 29 });
+
+    // Landscape mode -> horizontal strip (left-to-right)
+    const landscapePages = [makePage('l1', 0, 'landscape'), makePage('l2', 1, 'landscape')];
+    const hLayout = computeContinuousPageLayout(landscapePages, 'l1', 48)!;
+    expect(hLayout.direction).toBe('horizontal');
+    expect(hLayout.sheets[0]).toMatchObject({ x: 0, y: 0, width: 1123, height: 794 });
+    expect(hLayout.sheets[1]).toMatchObject({ x: 1123 + 48, y: 0, width: 1123, height: 794 });
+    expect(hLayout.totalWidth).toBe(1123 * 2 + 48);
+    expect(hLayout.totalHeight).toBe(794);
+
+    // Fitting Page 2 centers Page 2 cleanly and clamping permits scrolling across the full multi-page strip
+    const pad = { left: 76, right: 24, top: 60, bottom: 24 };
+    const fitP2 = computeSheetFitViewport(vLayout.sheets[1]!, 1024, 700, pad);
+    const clampedP2 = clampContinuousPagesCamera(fitP2, vLayout, 1024, 700, pad);
+    expect(clampedP2.y).toBeLessThan(0);
+    expect(clampedP2.zoom).toBeCloseTo(fitP2.zoom, 4);
   });
 });

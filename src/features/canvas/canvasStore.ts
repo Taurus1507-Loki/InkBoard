@@ -31,12 +31,13 @@ import {
   DEFAULT_SHAPE_PORTS,
   INK_PRESETS,
   applyTextContentTransform,
-  clampFixedPageCamera,
+  clampContinuousPagesCamera,
   clampZoom,
   computeAlignedDeltas,
+  computeContinuousPageLayout,
   computeDistributedDeltas,
-  computeFixedPageFitViewport,
   computePointsBBox,
+  computeSheetFitViewport,
   doesConnectorIntersectBox,
   getElementBBox,
   isElementInsideLasso,
@@ -339,7 +340,7 @@ interface CanvasEditorState {
   setSelectedIds: (ids: string[]) => void;
 
   // Page operations
-  setActivePage: (pageId: string) => void;
+  setActivePage: (pageId: string, opts?: { scrollIntoView?: boolean }) => void;
   addPage: (afterPageId?: string) => Promise<void>;
   duplicatePage: (pageId: string) => Promise<void>;
   deletePage: (pageId: string) => Promise<void>;
@@ -614,6 +615,46 @@ function getFixedPagePad(presentationMode: boolean): SafePadding {
   };
 }
 
+function clampCameraForPages(
+  rawCamera: ViewportTransform,
+  pages: Page[],
+  activePageId: string | null,
+  stageSize: { width: number; height: number } | null,
+  presentationMode: boolean,
+): ViewportTransform {
+  const layout = computeContinuousPageLayout(pages, activePageId);
+  if (layout && stageSize) {
+    return clampContinuousPagesCamera(
+      rawCamera,
+      layout,
+      stageSize.width,
+      stageSize.height,
+      getFixedPagePad(presentationMode),
+    );
+  }
+  return { ...rawCamera, zoom: clampZoom(rawCamera.zoom) };
+}
+
+function fitCameraToPage(
+  pages: Page[],
+  targetPageId: string | null,
+  stageSize: { width: number; height: number } | null,
+  presentationMode: boolean,
+  preserveZoom?: number,
+): ViewportTransform | null {
+  const layout = computeContinuousPageLayout(pages, targetPageId);
+  if (!layout || !stageSize) return null;
+  const pad = getFixedPagePad(presentationMode);
+  const target = computeSheetFitViewport(
+    layout.activeSheet,
+    stageSize.width,
+    stageSize.height,
+    pad,
+    preserveZoom,
+  );
+  return clampContinuousPagesCamera(target, layout, stageSize.width, stageSize.height, pad);
+}
+
 function computeTextMaxWidth(x: number, activePage: Page | undefined): number {
   if (activePage?.kind === 'fixed') {
     return Math.max(60, activePage.width - x - 20);
@@ -694,28 +735,17 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     const curStage = get().stageSize;
     const defaultCamera: ViewportTransform =
       activePage?.kind === 'fixed'
-        ? curStage
-          ? computeFixedPageFitViewport(
-              activePage.width,
-              activePage.height,
-              curStage.width,
-              curStage.height,
-              getFixedPagePad(false),
-            )
-          : { x: 76, y: 60, zoom: 0.65 }
+        ? (fitCameraToPage(scene.pages, activePageId, curStage, false) ?? {
+            x: 76,
+            y: 60,
+            zoom: 0.65,
+          })
         : { x: 0, y: 0, zoom: 1 };
     let camera: ViewportTransform = scene.camera
       ? { x: scene.camera.x, y: scene.camera.y, zoom: scene.camera.zoom }
       : defaultCamera;
     if (activePage?.kind === 'fixed' && curStage) {
-      camera = clampFixedPageCamera(
-        camera,
-        activePage.width,
-        activePage.height,
-        curStage.width,
-        curStage.height,
-        getFixedPagePad(false),
-      );
+      camera = clampCameraForPages(camera, scene.pages, activePageId, curStage, false);
     }
 
     const isWhiteboard = scene.file.mode === 'whiteboard';
@@ -1030,18 +1060,13 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
 
   setPresentationMode: (presentationMode) => {
     const { pages, activePageId, stageSize, camera } = get();
-    const activePage = pages.find((p) => p.id === activePageId);
-    const nextCamera =
-      activePage?.kind === 'fixed' && stageSize
-        ? clampFixedPageCamera(
-            camera,
-            activePage.width,
-            activePage.height,
-            stageSize.width,
-            stageSize.height,
-            getFixedPagePad(presentationMode),
-          )
-        : camera;
+    const nextCamera = clampCameraForPages(
+      camera,
+      pages,
+      activePageId,
+      stageSize,
+      presentationMode,
+    );
     set({
       presentationMode,
       leftSidebarOpen: presentationMode ? false : get().leftSidebarOpen,
@@ -1055,18 +1080,13 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
 
   setCamera: (rawCamera) => {
     const { pages, activePageId, stageSize, presentationMode } = get();
-    const activePage = pages.find((p) => p.id === activePageId);
-    const camera =
-      activePage?.kind === 'fixed' && stageSize
-        ? clampFixedPageCamera(
-            rawCamera,
-            activePage.width,
-            activePage.height,
-            stageSize.width,
-            stageSize.height,
-            getFixedPagePad(presentationMode),
-          )
-        : { ...rawCamera, zoom: clampZoom(rawCamera.zoom) };
+    const camera = clampCameraForPages(
+      rawCamera,
+      pages,
+      activePageId,
+      stageSize,
+      presentationMode,
+    );
     set({ camera, needsFixedPageFit: false });
     scheduleCameraPersist(get);
   },
@@ -1075,32 +1095,25 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     if (width <= 0 || height <= 0) return;
     const { pages, activePageId, camera, needsFixedPageFit, presentationMode } = get();
     const activePage = pages.find((p) => p.id === activePageId);
+    const nextStage = { width, height };
     if (activePage?.kind === 'fixed') {
-      const pad = getFixedPagePad(presentationMode);
       const nextCamera = needsFixedPageFit
-        ? computeFixedPageFitViewport(activePage.width, activePage.height, width, height, pad)
-        : clampFixedPageCamera(camera, activePage.width, activePage.height, width, height, pad);
+        ? (fitCameraToPage(pages, activePageId, nextStage, presentationMode) ?? camera)
+        : clampCameraForPages(camera, pages, activePageId, nextStage, presentationMode);
       set({
-        stageSize: { width, height },
+        stageSize: nextStage,
         camera: nextCamera,
         needsFixedPageFit: false,
       });
     } else {
-      set({ stageSize: { width, height } });
+      set({ stageSize: nextStage });
     }
   },
 
   fitFixedPage: () => {
     const { pages, activePageId, stageSize, presentationMode } = get();
-    const activePage = pages.find((p) => p.id === activePageId);
-    if (!activePage || activePage.kind !== 'fixed' || !stageSize) return;
-    const nextCamera = computeFixedPageFitViewport(
-      activePage.width,
-      activePage.height,
-      stageSize.width,
-      stageSize.height,
-      getFixedPagePad(presentationMode),
-    );
+    const nextCamera = fitCameraToPage(pages, activePageId, stageSize, presentationMode);
+    if (!nextCamera) return;
     set({ camera: nextCamera, needsFixedPageFit: false });
     scheduleCameraPersist(get);
   },
@@ -1108,20 +1121,39 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   setSelectedIds: (selectedIds) => set({ selectedIds }),
 
   // --- Page Operations ---
-  setActivePage: (pageId) => {
-    const { file, pages, stageSize, camera, presentationMode } = get();
-    const nextPage = pages.find((p) => p.id === pageId);
-    const nextCamera =
-      nextPage?.kind === 'fixed' && stageSize
-        ? clampFixedPageCamera(
-            camera,
-            nextPage.width,
-            nextPage.height,
-            stageSize.width,
-            stageSize.height,
-            getFixedPagePad(presentationMode),
-          )
-        : camera;
+  setActivePage: (pageId, opts) => {
+    const { file, pages, activePageId, stageSize, camera, presentationMode } = get();
+    const scrollIntoView = opts?.scrollIntoView !== false;
+    let nextCamera = camera;
+    if (stageSize) {
+      if (scrollIntoView) {
+        nextCamera =
+          fitCameraToPage(pages, pageId, stageSize, presentationMode, camera.zoom) ?? camera;
+      } else {
+        const oldLayout = computeContinuousPageLayout(pages, activePageId);
+        const newLayout = computeContinuousPageLayout(pages, pageId);
+        if (oldLayout && newLayout && oldLayout.direction !== newLayout.direction) {
+          const oldSheet = oldLayout.byPageId.get(pageId);
+          const newSheet = newLayout.byPageId.get(pageId);
+          if (oldSheet && newSheet) {
+            const shifted = {
+              ...camera,
+              x: camera.x - (newSheet.x - oldSheet.x) * camera.zoom,
+              y: camera.y - (newSheet.y - oldSheet.y) * camera.zoom,
+            };
+            nextCamera = clampCameraForPages(
+              shifted,
+              pages,
+              pageId,
+              stageSize,
+              presentationMode,
+            );
+          }
+        } else {
+          nextCamera = clampCameraForPages(camera, pages, pageId, stageSize, presentationMode);
+        }
+      }
+    }
     set({
       activePageId: pageId,
       selectedIds: [],
@@ -1133,7 +1165,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   },
 
   addPage: async (afterPageId) => {
-    const { file, pages, activePageId } = get();
+    const { file, pages, activePageId, stageSize, camera, presentationMode } = get();
     if (!file) return;
     const refId = afterPageId ?? activePageId;
     const refIndex = pages.findIndex((p) => p.id === refId);
@@ -1160,13 +1192,15 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     const nextPages = [...pages.slice(0, insertAt), newPage, ...pages.slice(insertAt)].map(
       (p, idx) => ({ ...p, order: idx }),
     );
-    set({ pages: nextPages, activePageId: newPage.id, selectedIds: [] });
+    const nextCamera =
+      fitCameraToPage(nextPages, newPage.id, stageSize, presentationMode, camera.zoom) ?? camera;
+    set({ pages: nextPages, activePageId: newPage.id, selectedIds: [], camera: nextCamera });
     await persistPagesOrder(file.id, nextPages);
     await updateFileMetadata(file.id, { activePageId: newPage.id });
   },
 
   duplicatePage: async (pageId) => {
-    const { file, pages, elements } = get();
+    const { file, pages, elements, stageSize, camera, presentationMode } = get();
     if (!file) return;
     const srcIdx = pages.findIndex((p) => p.id === pageId);
     if (srcIdx < 0) return;
@@ -1188,13 +1222,15 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       (p, idx) => ({ ...p, order: idx }),
     );
     const nextElements = [...elements, ...clonedEls];
-    set({ pages: nextPages, elements: nextElements, activePageId: newPageId });
+    const nextCamera =
+      fitCameraToPage(nextPages, newPageId, stageSize, presentationMode, camera.zoom) ?? camera;
+    set({ pages: nextPages, elements: nextElements, activePageId: newPageId, camera: nextCamera });
     await persistPagesOrder(file.id, nextPages);
     await persistFileElements(file.id, nextElements, file.title);
   },
 
   deletePage: async (pageId) => {
-    const { file, pages, elements, activePageId } = get();
+    const { file, pages, elements, activePageId, stageSize, camera, presentationMode } = get();
     if (!file || pages.length <= 1) {
       set({ toastMessage: 'Cannot delete the only remaining page.' });
       return;
@@ -1204,15 +1240,26 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       .map((p, idx) => ({ ...p, order: idx }));
     const nextElements = elements.filter((el) => el.pageId !== pageId);
     const nextActiveId = activePageId === pageId ? (nextPages[0]?.id ?? null) : activePageId;
+    const nextCamera =
+      activePageId === pageId
+        ? (fitCameraToPage(nextPages, nextActiveId, stageSize, presentationMode, camera.zoom) ??
+          camera)
+        : clampCameraForPages(camera, nextPages, nextActiveId, stageSize, presentationMode);
 
-    set({ pages: nextPages, elements: nextElements, activePageId: nextActiveId, selectedIds: [] });
+    set({
+      pages: nextPages,
+      elements: nextElements,
+      activePageId: nextActiveId,
+      selectedIds: [],
+      camera: nextCamera,
+    });
     await persistPagesOrder(file.id, nextPages);
     await persistFileElements(file.id, nextElements, file.title);
     if (nextActiveId) await updateFileMetadata(file.id, { activePageId: nextActiveId });
   },
 
   reorderPages: async (fromIndex, toIndex) => {
-    const { file, pages } = get();
+    const { file, pages, activePageId, stageSize, camera, presentationMode } = get();
     if (!file || fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || toIndex >= pages.length) {
       return;
     }
@@ -1221,7 +1268,14 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     if (!moved) return;
     copy.splice(toIndex, 0, moved);
     const normalized = copy.map((p, idx) => ({ ...p, order: idx }));
-    set({ pages: normalized });
+    const nextCamera = clampCameraForPages(
+      camera,
+      normalized,
+      activePageId,
+      stageSize,
+      presentationMode,
+    );
+    set({ pages: normalized, camera: nextCamera });
     await persistPagesOrder(file.id, normalized);
   },
 
@@ -1263,15 +1317,10 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       patch.sizePreset || patch.orientation || patch.width || patch.height || patch.kind,
     );
     if (updatedActive?.kind === 'fixed' && stageSize && geometryChanged) {
+      const nextCamera = fitCameraToPage(nextPages, activePageId, stageSize, presentationMode);
       set({
         pages: nextPages,
-        camera: computeFixedPageFitViewport(
-          updatedActive.width,
-          updatedActive.height,
-          stageSize.width,
-          stageSize.height,
-          getFixedPagePad(presentationMode),
-        ),
+        ...(nextCamera ? { camera: nextCamera } : {}),
         needsFixedPageFit: false,
       });
     } else {
@@ -1294,15 +1343,11 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     const firstNewPageId = firstNewPage?.id ?? get().activePageId;
     const { stageSize, presentationMode } = get();
     const pdfCamera =
-      firstNewPage && stageSize
-        ? computeFixedPageFitViewport(
-            firstNewPage.width,
-            firstNewPage.height,
-            stageSize.width,
-            stageSize.height,
-            getFixedPagePad(presentationMode),
-          )
-        : { x: 76, y: 60, zoom: 0.65 };
+      fitCameraToPage(nextPages, firstNewPageId, stageSize, presentationMode) ?? {
+        x: 76,
+        y: 60,
+        zoom: 0.65,
+      };
     set({
       pages: nextPages,
       activePageId: firstNewPageId,

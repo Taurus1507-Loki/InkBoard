@@ -56,13 +56,16 @@ import {
 } from 'lucide-react';
 import {
   INK_PRESETS,
+  computeContinuousPageLayout,
   computeFitViewport,
   countWords,
+  findSheetAtWorldPoint,
   getDefaultPaletteSwatches,
   getElementBBox,
   getStrokeSvgPath,
   isCanvasLight,
   resolveAdaptiveColor,
+  worldToSheetLocal,
   screenToWorld,
   unionBoxes,
   zoomToPoint,
@@ -502,7 +505,22 @@ export function EditorWorkspace() {
       const centerScreen = rect
         ? { x: rect.width / 2, y: rect.height / 2 }
         : { x: window.innerWidth / 2, y: (window.innerHeight - 96) / 2 };
-      const worldCenter = screenToWorld(centerScreen, useCanvasStore.getState().camera);
+      const storeState = useCanvasStore.getState();
+      const worldCenter = screenToWorld(centerScreen, storeState.camera);
+      const layout = computeContinuousPageLayout(storeState.pages, storeState.activePageId);
+      let pasteCenter = worldCenter;
+      if (layout) {
+        const targetSheet =
+          findSheetAtWorldPoint(layout, worldCenter) ?? layout.activeSheet;
+        if (targetSheet.pageId !== storeState.activePageId) {
+          storeState.setActivePage(targetSheet.pageId, { scrollIntoView: false });
+        }
+        const local = worldToSheetLocal(worldCenter, targetSheet);
+        pasteCenter = {
+          x: Math.max(24, Math.min(targetSheet.width - 80, local.x)),
+          y: Math.max(24, Math.min(targetSheet.height - 60, local.y)),
+        };
+      }
 
       // Check for pasted image first
       for (const item of Array.from(cd.items)) {
@@ -510,7 +528,10 @@ export function EditorWorkspace() {
           const imgFile = item.getAsFile();
           if (imgFile) {
             e.preventDefault();
-            void addImageFile(imgFile, { x: worldCenter.x - 140, y: worldCenter.y - 100 });
+            void addImageFile(imgFile, {
+              x: Math.max(12, pasteCenter.x - 140),
+              y: Math.max(12, pasteCenter.y - 100),
+            });
             return;
           }
         }
@@ -520,7 +541,12 @@ export function EditorWorkspace() {
       const pastedText = cd.getData('text/plain');
       if (pastedText && pastedText.trim().length > 0) {
         e.preventDefault();
-        addTextAt(worldCenter.x - 180, worldCenter.y - 60, pastedText, { openEditor: false });
+        addTextAt(
+          Math.max(16, pasteCenter.x - 180),
+          Math.max(16, pasteCenter.y - 60),
+          pastedText,
+          { openEditor: false },
+        );
       }
     };
     window.addEventListener('keydown', onKeyDown);

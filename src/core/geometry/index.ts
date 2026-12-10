@@ -1,4 +1,5 @@
 export * from './viewport';
+export * from './pageLayout';
 export * from './strokeEngine';
 export * from './partialErase';
 export * from './lasso';

@@ -1,4 +1,5 @@
 import type { BoundingBox, Point2D } from '@/core/model';
+import type { ContinuousPageLayout, PageSheetRect } from './pageLayout';
 
 export interface ViewportTransform {
   x: number;
@@ -134,6 +135,73 @@ export function clampFixedPageCamera(
   let y: number;
   if (scaledH <= availH) {
     // Draggable smoothly up/down strictly inside the visible safe frame (never truncates off-screen)
+    const minY = pad.top;
+    const maxY = stageHeight - pad.bottom - scaledH;
+    y = Math.min(maxY, Math.max(minY, camera.y));
+  } else {
+    const minY = stageHeight - pad.bottom - scaledH;
+    const maxY = pad.top;
+    y = Math.min(maxY, Math.max(minY, camera.y));
+  }
+
+  return { x, y, zoom };
+}
+
+export function computeSheetFitViewport(
+  sheet: Pick<PageSheetRect, 'x' | 'y' | 'width' | 'height'>,
+  stageWidth: number,
+  stageHeight: number,
+  pad: SafePadding = DEFAULT_FIXED_PAGE_PADDING,
+  preserveZoom?: number,
+): ViewportTransform {
+  const availW = Math.max(80, stageWidth - pad.left - pad.right);
+  const availH = Math.max(80, stageHeight - pad.top - pad.bottom);
+  const fitZoom = clampZoom(
+    Math.min(availW / Math.max(1, sheet.width), availH / Math.max(1, sheet.height), 1.5),
+  );
+  const zoom =
+    typeof preserveZoom === 'number' && Number.isFinite(preserveZoom)
+      ? Math.min(MAX_ZOOM, Math.max(fitZoom, clampZoom(preserveZoom)))
+      : fitZoom;
+  const scaledW = sheet.width * zoom;
+  const scaledH = sheet.height * zoom;
+  return {
+    zoom,
+    x: pad.left + (availW - scaledW) / 2 - sheet.x * zoom,
+    y: pad.top + (availH - scaledH) / 2 - sheet.y * zoom,
+  };
+}
+
+export function clampContinuousPagesCamera(
+  camera: ViewportTransform,
+  layout: ContinuousPageLayout,
+  stageWidth: number,
+  stageHeight: number,
+  pad: SafePadding = DEFAULT_FIXED_PAGE_PADDING,
+): ViewportTransform {
+  const availW = Math.max(80, stageWidth - pad.left - pad.right);
+  const availH = Math.max(80, stageHeight - pad.top - pad.bottom);
+  const active = layout.activeSheet;
+  const fitZoom = clampZoom(
+    Math.min(availW / Math.max(1, active.width), availH / Math.max(1, active.height), 1.5),
+  );
+  const zoom = Math.min(MAX_ZOOM, Math.max(fitZoom, clampZoom(camera.zoom)));
+  const scaledW = layout.totalWidth * zoom;
+  const scaledH = layout.totalHeight * zoom;
+
+  let x: number;
+  if (scaledW <= availW) {
+    const minX = pad.left;
+    const maxX = stageWidth - pad.right - scaledW;
+    x = Math.min(maxX, Math.max(minX, camera.x));
+  } else {
+    const minX = stageWidth - pad.right - scaledW;
+    const maxX = pad.left;
+    x = Math.min(maxX, Math.max(minX, camera.x));
+  }
+
+  let y: number;
+  if (scaledH <= availH) {
     const minY = pad.top;
     const maxY = stageHeight - pad.bottom - scaledH;
     y = Math.min(maxY, Math.max(minY, camera.y));
