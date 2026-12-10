@@ -30,6 +30,7 @@ import {
   DEFAULT_INK_SWATCHES,
   DEFAULT_SHAPE_PORTS,
   INK_PRESETS,
+  applyTextContentTransform,
   clampFixedPageCamera,
   clampZoom,
   computeAlignedDeltas,
@@ -49,8 +50,10 @@ import {
   type AlignMode,
   type DistributeAxis,
   type SafePadding,
+  type TextTransformMode,
   type ViewportTransform,
 } from '@/core/geometry';
+import { getActiveTextDraftBridge } from './textEditorBridge';
 import {
   CommandHistory,
   createAddElementsCommand,
@@ -248,6 +251,9 @@ interface CanvasEditorState {
   textFontWeight: number;
   textItalic: boolean;
   textUnderline: boolean;
+  textStrikethrough: boolean;
+  textLineHeight: number;
+  textLetterSpacing: number;
   textAlign: 'left' | 'center' | 'right';
   textHighlightColor: string;
 
@@ -370,10 +376,15 @@ interface CanvasEditorState {
     fontWeight?: number;
     italic?: boolean;
     underline?: boolean;
+    strikethrough?: boolean;
+    lineHeight?: number;
+    letterSpacing?: number;
     align?: 'left' | 'center' | 'right';
     color?: string;
     backgroundColor?: string;
+    clearFormatting?: boolean;
   }) => void;
+  transformTextContent: (mode: TextTransformMode) => void;
   discardEmptyText: (elementId: string) => void;
   resizeElement: (
     elementId: string,
@@ -629,6 +640,9 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   textFontWeight: 500,
   textItalic: false,
   textUnderline: false,
+  textStrikethrough: false,
+  textLineHeight: 1.4,
+  textLetterSpacing: 0,
   textAlign: 'left',
   textHighlightColor: 'transparent',
 
@@ -1369,6 +1383,9 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       textFontWeight,
       textItalic,
       textUnderline,
+      textStrikethrough,
+      textLineHeight,
+      textLetterSpacing,
       textAlign,
       textHighlightColor,
     } = get();
@@ -1392,7 +1409,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       fontSize: textFontSize,
       fontWeight: textFontWeight,
       italic: textItalic,
-      lineHeight: 1.4,
+      lineHeight: textLineHeight,
       maxWidth,
     });
     const textEl: TextElement = {
@@ -1411,8 +1428,10 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       fontWeight: textFontWeight,
       italic: textItalic,
       underline: textUnderline,
+      strikethrough: textStrikethrough,
+      letterSpacing: textLetterSpacing,
       align: textAlign,
-      lineHeight: 1.4,
+      lineHeight: textLineHeight,
       transform: {
         x: clampedX,
         y: clampedY,
@@ -1445,7 +1464,23 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     return id;
   },
 
-  updateTextFormatting: (patch) => {
+  updateTextFormatting: (rawPatch) => {
+    const patch = rawPatch.clearFormatting
+      ? {
+          fontFamily: 'Inter, system-ui, sans-serif',
+          fontSize: 16,
+          fontWeight: 500,
+          italic: false,
+          underline: false,
+          strikethrough: false,
+          lineHeight: 1.4,
+          letterSpacing: 0,
+          align: 'left' as const,
+          backgroundColor: 'transparent',
+          color: rawPatch.color,
+        }
+      : rawPatch;
+
     const { activePageId, pages, elements, selectedIds, editingTextId } = get();
     const prefUpdate: Partial<CanvasEditorState> = {};
     if (patch.fontFamily !== undefined) prefUpdate.textFontFamily = patch.fontFamily;
@@ -1455,6 +1490,13 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     if (patch.fontWeight !== undefined) prefUpdate.textFontWeight = patch.fontWeight;
     if (patch.italic !== undefined) prefUpdate.textItalic = patch.italic;
     if (patch.underline !== undefined) prefUpdate.textUnderline = patch.underline;
+    if (patch.strikethrough !== undefined) prefUpdate.textStrikethrough = patch.strikethrough;
+    if (patch.lineHeight !== undefined) {
+      prefUpdate.textLineHeight = Math.max(1, Math.min(3, patch.lineHeight));
+    }
+    if (patch.letterSpacing !== undefined) {
+      prefUpdate.textLetterSpacing = Math.max(-1, Math.min(12, patch.letterSpacing));
+    }
     if (patch.align !== undefined) prefUpdate.textAlign = patch.align;
     if (patch.backgroundColor !== undefined) prefUpdate.textHighlightColor = patch.backgroundColor;
     if (patch.color !== undefined) prefUpdate.inkColor = patch.color;
@@ -1479,11 +1521,21 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
           : el.fontSize;
       const nextFontWeight = patch.fontWeight ?? el.fontWeight;
       const nextItalic = patch.italic !== undefined ? patch.italic : el.italic;
+      const nextLineHeight =
+        patch.lineHeight !== undefined
+          ? Math.max(1, Math.min(3, patch.lineHeight))
+          : el.lineHeight;
+      const nextLetterSpacing =
+        patch.letterSpacing !== undefined
+          ? Math.max(-1, Math.min(12, patch.letterSpacing))
+          : (el.letterSpacing ?? 0);
       const metricsChanged =
         patch.fontFamily !== undefined ||
         patch.fontSize !== undefined ||
         patch.fontWeight !== undefined ||
-        patch.italic !== undefined;
+        patch.italic !== undefined ||
+        patch.lineHeight !== undefined ||
+        patch.letterSpacing !== undefined;
       const maxWidth = computeTextMaxWidth(el.transform.x, activePage);
       const measured = metricsChanged
         ? measureFreeFlowText({
@@ -1492,7 +1544,7 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
             fontSize: nextFontSize,
             fontWeight: nextFontWeight,
             italic: nextItalic,
-            lineHeight: el.lineHeight,
+            lineHeight: nextLineHeight,
             maxWidth,
           })
         : {
@@ -1506,6 +1558,10 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
         fontWeight: nextFontWeight,
         italic: nextItalic,
         underline: patch.underline !== undefined ? patch.underline : el.underline,
+        strikethrough:
+          patch.strikethrough !== undefined ? patch.strikethrough : el.strikethrough,
+        letterSpacing: nextLetterSpacing,
+        lineHeight: nextLineHeight,
         align: patch.align ?? el.align,
         transform: { ...el.transform, width: measured.width, height: measured.height },
         style: {
@@ -1523,7 +1579,62 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
         activePageId,
         before,
         after,
-        'Format text',
+        rawPatch.clearFormatting ? 'Clear text formatting' : 'Format text',
+      ),
+      get,
+      set,
+    );
+  },
+
+  transformTextContent: (mode) => {
+    const { activePageId, pages, elements, selectedIds, editingTextId } = get();
+    // If actively editing inside the borderless inline editor, transform live draft directly!
+    if (editingTextId) {
+      const bridge = getActiveTextDraftBridge();
+      if (bridge) {
+        const current = bridge.getDraft();
+        const next = applyTextContentTransform(current, mode);
+        bridge.setDraft(next);
+        return;
+      }
+    }
+    if (!activePageId || selectedIds.length === 0) return;
+    const activePage = pages.find((p) => p.id === activePageId);
+    const sel = new Set(selectedIds);
+    const before = elements.filter(
+      (el): el is TextElement =>
+        el.type === 'text' && el.pageId === activePageId && !el.locked && sel.has(el.id),
+    );
+    if (before.length === 0) return;
+
+    const now = Date.now();
+    const after: TextElement[] = before.map((el) => {
+      const nextContent = applyTextContentTransform(el.content, mode);
+      const maxWidth = computeTextMaxWidth(el.transform.x, activePage);
+      const measured = measureFreeFlowText({
+        text: nextContent,
+        fontFamily: el.fontFamily,
+        fontSize: el.fontSize,
+        fontWeight: el.fontWeight,
+        italic: el.italic,
+        lineHeight: el.lineHeight,
+        maxWidth,
+      });
+      return {
+        ...el,
+        content: nextContent,
+        transform: { ...el.transform, width: measured.width, height: measured.height },
+        updatedAt: now,
+      };
+    });
+
+    executeSceneCommand(
+      createReplaceElementsCommand(
+        createId(),
+        activePageId,
+        before,
+        after,
+        `Text ${mode}`,
       ),
       get,
       set,

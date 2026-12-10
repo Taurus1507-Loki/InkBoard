@@ -109,9 +109,13 @@ export function exportElementsToSvg(
         )
         .join('');
       const fontStyleAttr = el.italic ? ' font-style="italic"' : '';
-      const decoAttr = el.underline ? ' text-decoration="underline"' : '';
+      const decoParts = [el.underline ? 'underline' : '', el.strikethrough ? 'line-through' : '']
+        .filter(Boolean)
+        .join(' ');
+      const decoAttr = decoParts ? ` text-decoration="${decoParts}"` : '';
+      const lsAttr = el.letterSpacing ? ` letter-spacing="${el.letterSpacing}px"` : '';
       parts.push(
-        `<text x="${x}" y="${y}" fill="${escapeXml(el.style.strokeColor)}" font-size="${el.fontSize}" font-weight="${el.fontWeight}"${fontStyleAttr}${decoAttr} font-family="${escapeXml(el.fontFamily)}" opacity="${el.style.opacity}">${tspans}</text>`,
+        `<text x="${x}" y="${y}" fill="${escapeXml(el.style.strokeColor)}" font-size="${el.fontSize}" font-weight="${el.fontWeight}"${fontStyleAttr}${decoAttr}${lsAttr} font-family="${escapeXml(el.fontFamily)}" opacity="${el.style.opacity}">${tspans}</text>`,
       );
       if (rotAttr) parts.push('</g>');
     } else if (el.type === 'shape') {

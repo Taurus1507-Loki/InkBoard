@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   INK_PRESETS,
   applyStraightLineConstraint,
+  applyTextContentTransform,
+  buildTextDecoration,
   clampDpr,
   clampFixedPageCamera,
   computeFitViewport,
   computeFixedPageFitViewport,
   computePointsBBox,
+  countWords,
   getDefaultPaletteSwatches,
   getStrokeSvgPath,
   hitTestStroke,
@@ -250,5 +253,23 @@ describe('CommandHistory undo/redo transactions', () => {
     const zoomed = clampFixedPageCamera({ x: 500, y: -5000, zoom: 2 }, 794, 1123, 1024, 700, pad);
     expect(zoomed.x).toBe(pad.left);
     expect(zoomed.y).toBe(700 - pad.bottom - 1123 * 2);
+  });
+
+  it('applies Word-style list, indent, case, and decoration text transforms cleanly', () => {
+    const bulleted = applyTextContentTransform('Alpha\nBeta', 'bullets');
+    expect(bulleted).toBe('• Alpha\n• Beta');
+    expect(applyTextContentTransform(bulleted, 'bullets')).toBe('Alpha\nBeta');
+    expect(applyTextContentTransform(bulleted, 'numbered')).toBe('1. Alpha\n2. Beta');
+    expect(applyTextContentTransform('Task 1\nTask 2', 'checklist')).toBe('☐ Task 1\n☐ Task 2');
+
+    const indented = applyTextContentTransform('Line 1', 'indent');
+    expect(indented).toBe('  Line 1');
+    expect(applyTextContentTransform(indented, 'outdent')).toBe('Line 1');
+
+    expect(applyTextContentTransform('hello world', 'upper')).toBe('HELLO WORLD');
+    expect(applyTextContentTransform('hello world', 'title')).toBe('Hello World');
+    expect(applyTextContentTransform('HELLO. WORLD!', 'sentence')).toBe('Hello. World!');
+    expect(buildTextDecoration(true, true)).toBe('underline line-through');
+    expect(countWords('one two   three\nfour')).toBe(4);
   });
 });

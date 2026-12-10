@@ -17,6 +17,7 @@ import {
   INK_PRESETS,
   SceneSpatialIndex,
   applyStraightLineConstraint,
+  buildTextDecoration,
   clampDpr,
   computeConnectorPoints,
   computeSmartSnap,
@@ -55,6 +56,7 @@ import { useThemeStore } from '@/app/themeStore';
 import { getAssetBlob } from '@/storage/local/assetRepository';
 import { renderPdfPageToDataUrl } from '@/features/notebooks/pdfService';
 import { useCanvasStore } from './canvasStore';
+import { registerActiveTextDraftBridge } from './textEditorBridge';
 
 function useHtmlImage(src: string | null): HTMLImageElement | null {
   const [image, setImage] = useState<HTMLImageElement | null>(null);
@@ -251,7 +253,8 @@ const TextElementNode = React.memo(function TextElementNode({
         fontFamily={el.fontFamily}
         fontSize={el.fontSize}
         fontStyle={konvaFontStyle}
-        textDecoration={el.underline ? 'underline' : ''}
+        textDecoration={buildTextDecoration(el.underline, el.strikethrough)}
+        letterSpacing={el.letterSpacing ?? 0}
         lineHeight={el.lineHeight}
         align={el.align}
         fill={effectiveColor}
@@ -852,6 +855,8 @@ export function InkCanvas() {
   const commitStroke = useCanvasStore((s) => s.commitStroke);
   const addTextAt = useCanvasStore((s) => s.addTextAt);
   const updateTextContent = useCanvasStore((s) => s.updateTextContent);
+  const updateTextFormatting = useCanvasStore((s) => s.updateTextFormatting);
+  const transformTextContent = useCanvasStore((s) => s.transformTextContent);
   const discardEmptyText = useCanvasStore((s) => s.discardEmptyText);
   const resizeElement = useCanvasStore((s) => s.resizeElement);
   const setElementRotation = useCanvasStore((s) => s.setElementRotation);
@@ -1074,6 +1079,13 @@ export function InkCanvas() {
     activeEditIdRef.current = editingTextId;
     textDraftRef.current = found.content;
     setTextDraft(found.content);
+    registerActiveTextDraftBridge({
+      getDraft: () => textDraftRef.current,
+      setDraft: (next: string) => {
+        textDraftRef.current = next;
+        setTextDraft(next);
+      },
+    });
     const raf = requestAnimationFrame(() => {
       const ta = textAreaRef.current;
       if (ta) {
@@ -1083,6 +1095,7 @@ export function InkCanvas() {
     });
     return () => {
       cancelAnimationFrame(raf);
+      registerActiveTextDraftBridge(null);
       commitActiveTextEdit();
     };
   }, [editingTextId, commitActiveTextEdit]);
@@ -2232,9 +2245,36 @@ export function InkCanvas() {
             }}
             onKeyDown={(e) => {
               e.stopPropagation();
-              if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
+              const mod = e.ctrlKey || e.metaKey;
+              if (e.key === 'Escape' || (e.key === 'Enter' && mod)) {
                 e.preventDefault();
                 commitActiveTextEdit();
+                return;
+              }
+              if (mod && e.key.toLowerCase() === 'b') {
+                e.preventDefault();
+                updateTextFormatting({ fontWeight: editingTextEl.fontWeight >= 600 ? 500 : 700 });
+                return;
+              }
+              if (mod && e.key.toLowerCase() === 'i') {
+                e.preventDefault();
+                updateTextFormatting({ italic: !editingTextEl.italic });
+                return;
+              }
+              if (mod && e.key.toLowerCase() === 'u') {
+                e.preventDefault();
+                updateTextFormatting({ underline: !editingTextEl.underline });
+                return;
+              }
+              if (mod && e.shiftKey && e.key.toLowerCase() === 'x') {
+                e.preventDefault();
+                updateTextFormatting({ strikethrough: !editingTextEl.strikethrough });
+                return;
+              }
+              if (e.key === 'Tab') {
+                e.preventDefault();
+                transformTextContent(e.shiftKey ? 'outdent' : 'indent');
+                return;
               }
             }}
             style={{
@@ -2248,7 +2288,10 @@ export function InkCanvas() {
               fontSize: `${editingTextEl.fontSize * camera.zoom}px`,
               fontWeight: editingTextEl.fontWeight,
               fontStyle: editingTextEl.italic ? 'italic' : 'normal',
-              textDecoration: editingTextEl.underline ? 'underline' : 'none',
+              textDecoration: buildTextDecoration(editingTextEl.underline, editingTextEl.strikethrough) || 'none',
+              letterSpacing: editingTextEl.letterSpacing
+                ? `${editingTextEl.letterSpacing * camera.zoom}px`
+                : 'normal',
               textAlign: editingTextEl.align,
               color: adaptiveColor,
               caretColor: adaptiveColor,

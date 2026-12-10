@@ -187,6 +187,8 @@ export interface TextElement extends BaseElement {
   fontWeight: number;
   italic?: boolean;
   underline?: boolean;
+  strikethrough?: boolean;
+  letterSpacing?: number;
   align: 'left' | 'center' | 'right';
   lineHeight: number;
 }

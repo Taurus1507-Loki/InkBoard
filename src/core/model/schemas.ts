@@ -151,6 +151,8 @@ export const textElementSchema = baseElementSchema.extend({
   fontWeight: z.number().int().min(100).max(900),
   italic: z.boolean().optional(),
   underline: z.boolean().optional(),
+  strikethrough: z.boolean().optional(),
+  letterSpacing: z.number().finite().min(-2).max(20).optional(),
   align: z.enum(['left', 'center', 'right']),
   lineHeight: z.number().finite().min(0.8).max(4),
 });

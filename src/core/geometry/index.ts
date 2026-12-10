@@ -8,3 +8,4 @@ export * from './alignment';
 export * from './svgSanitizer';
 export * from './themeColors';
 export * from './textMeasure';
+export * from './textFormatting';
