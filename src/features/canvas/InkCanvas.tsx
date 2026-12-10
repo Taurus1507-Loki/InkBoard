@@ -804,6 +804,8 @@ export function InkCanvas() {
   const [rotatePreview, setRotatePreview] = useState<{ elementId: string; rotation: number } | null>(null);
   const [hoverResizeCursor, setHoverResizeCursor] = useState<string | null>(null);
   const [textDraft, setTextDraft] = useState<string>('');
+  const textDraftRef = useRef<string>('');
+  const activeEditIdRef = useRef<string | null>(null);
   const [snapGuides, setSnapGuides] = useState<SnapGuide[]>([]);
   const [marqueeDraft, setMarqueeDraft] = useState<{ start: Point2D; end: Point2D } | null>(null);
   const [shapeDraft, setShapeDraft] = useState<{ start: Point2D; end: Point2D } | null>(null);
@@ -1044,14 +1046,29 @@ export function InkCanvas() {
     [pageElements, editingTextId],
   );
 
+  const commitActiveTextEdit = useCallback(() => {
+    const id = activeEditIdRef.current;
+    if (!id) return;
+    activeEditIdRef.current = null;
+    const draft = textDraftRef.current;
+    if (draft.trim().length > 0) {
+      updateTextContent(id, draft);
+    } else {
+      discardEmptyText(id);
+    }
+    setEditingTextId(null);
+  }, [discardEmptyText, setEditingTextId, updateTextContent]);
+
   // Sync draft & reliably focus text editor ONLY when opening/switching text boxes
-  // (never wipe unsaved textDraft when formatting Bold/Size/Color live!)
+  // (never wipe unsaved textDraft when formatting Bold/Size/Color live, and always commit on close/tool switch!)
   useEffect(() => {
     if (!editingTextId) return;
     const found = useCanvasStore
       .getState()
       .elements.find((el): el is TextElement => el.id === editingTextId && el.type === 'text');
     if (!found) return;
+    activeEditIdRef.current = editingTextId;
+    textDraftRef.current = found.content;
     setTextDraft(found.content);
     const raf = requestAnimationFrame(() => {
       const ta = textAreaRef.current;
@@ -1060,8 +1077,11 @@ export function InkCanvas() {
         ta.setSelectionRange(ta.value.length, ta.value.length);
       }
     });
-    return () => cancelAnimationFrame(raf);
-  }, [editingTextId]);
+    return () => {
+      cancelAnimationFrame(raf);
+      commitActiveTextEdit();
+    };
+  }, [editingTextId, commitActiveTextEdit]);
 
   const dpr = useMemo(
     () => clampDpr(typeof window !== 'undefined' ? window.devicePixelRatio : 1),
@@ -1203,6 +1223,20 @@ export function InkCanvas() {
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).tagName === 'TEXTAREA') return;
     const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
+
+    // ALWAYS commit any active text edit BEFORE handling canvas pointerdown
+    // (pointerdown fires before textarea onBlur, so never unmount the textarea before saving textDraft!)
+    if (editingTextId) {
+      commitActiveTextEdit();
+      if (activeTool === 'select') {
+        const clickWorld = screenToWorld(screenPt, camera);
+        const hitAfterCommit = hitTestTopElement(clickWorld);
+        if (!hitAfterCommit) {
+          setSelectedIds([]);
+          return;
+        }
+      }
+    }
 
     // Handle Text tool BEFORE setPointerCapture so clicking creates/edits & focuses the editor cleanly!
     if (activeTool === 'text' && (e.button === 0 || e.pointerType !== 'mouse')) {
@@ -2171,7 +2205,11 @@ export function InkCanvas() {
             placeholder=""
             spellCheck={false}
             value={textDraft}
-            onChange={(e) => setTextDraft(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              textDraftRef.current = val;
+              setTextDraft(val);
+            }}
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
             onBlur={(e) => {
@@ -2181,23 +2219,13 @@ export function InkCanvas() {
               ) {
                 return;
               }
-              if (textDraft.trim()) {
-                updateTextContent(editingTextEl.id, textDraft);
-              } else {
-                discardEmptyText(editingTextEl.id);
-              }
-              setEditingTextId(null);
+              commitActiveTextEdit();
             }}
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) {
                 e.preventDefault();
-                if (textDraft.trim()) {
-                  updateTextContent(editingTextEl.id, textDraft);
-                } else {
-                  discardEmptyText(editingTextEl.id);
-                }
-                setEditingTextId(null);
+                commitActiveTextEdit();
               }
             }}
             style={{

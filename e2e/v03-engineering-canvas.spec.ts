@@ -44,7 +44,8 @@ test.describe('V0.3 Engineering Canvas Gate', () => {
     await expect(page.getByRole('button', { name: /Download SVG/i })).toBeVisible();
     await page.getByRole('button', { name: 'Cancel' }).click();
 
-    // 7. Verify Text tool (T) focuses inline editor, commits text cleanly, and Draw (D) defaults to Ballpoint
+    // 7. Verify Text tool (T) focuses borderless free-flow editor, commits on click-outside (never disappearing!),
+    //    re-opens on click, and Draw (D) defaults to Ballpoint
     await page.getByRole('button', { name: 'Text' }).click();
     const surface = page.getByTestId('ink-canvas-surface');
     const box = await surface.boundingBox();
@@ -53,9 +54,18 @@ test.describe('V0.3 Engineering Canvas Gate', () => {
     await expect(editor).toBeVisible();
     await expect(editor).toBeFocused();
     await editor.fill('Hello InkBoard Text');
-    await editor.press('Control+Enter');
+    // Click outside on empty canvas to commit (must NOT lose typed text!)
+    await page.mouse.click(box!.x + 120, box!.y + 520);
     await expect(editor).toHaveCount(0);
     await expect(page.getByTestId('element-count')).toHaveText('12 strokes');
+
+    // Click existing text with Text tool -> re-opens with preserved text!
+    await page.getByRole('button', { name: 'Text' }).click();
+    await page.mouse.click(box!.x + 210, box!.y + 432);
+    await expect(editor).toBeVisible();
+    await expect(editor).toHaveValue('Hello InkBoard Text');
+    await editor.press('Control+Enter');
+    await expect(editor).toHaveCount(0);
 
     // Freehand Draw (D) defaults to Ballpoint preset
     await page.getByRole('button', { name: 'Freehand Draw' }).click();

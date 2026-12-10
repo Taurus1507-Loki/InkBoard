@@ -697,12 +697,18 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
           ? 'split'
           : 'canvas');
 
+    // Clean up any stale invisible empty text ghosts left behind from aborted text edits
+    const cleanedElements = scene.elements.filter(
+      (el) => !(el.type === 'text' && el.content.trim().length === 0),
+    );
+    const removedGhosts = cleanedElements.length !== scene.elements.length;
+
     set({
       loading: false,
       file: scene.file,
       pages: scene.pages,
       activePageId,
-      elements: scene.elements,
+      elements: cleanedElements,
       camera,
       needsFixedPageFit: activePage?.kind === 'fixed' && !scene.camera && !curStage,
       viewMode: defaultViewMode,
@@ -717,6 +723,10 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       saveStatus: 'saved',
       saveError: null,
     });
+
+    if (removedGhosts) {
+      void persistFileElements(scene.file.id, cleanedElements, scene.file.title);
+    }
 
     const persistStatus = await requestPersistentStorage();
     set({ storagePersisted: persistStatus.persisted });
@@ -1532,12 +1542,15 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
   discardEmptyText: (elementId) => {
     const { activePageId, elements } = get();
     if (!activePageId) return;
-    const target = elements.find((el) => el.id === elementId && el.type === 'text') as
-      | TextElement
-      | undefined;
-    if (!target || target.content.trim().length > 0) return;
+    const removable = elements.filter(
+      (el) =>
+        el.pageId === activePageId &&
+        el.type === 'text' &&
+        (el.id === elementId || el.content.trim().length === 0),
+    );
+    if (removable.length === 0) return;
     executeSceneCommand(
-      createRemoveElementsCommand(createId(), activePageId, [target], 'Remove empty text'),
+      createRemoveElementsCommand(createId(), activePageId, removable, 'Remove empty text'),
       get,
       set,
     );
