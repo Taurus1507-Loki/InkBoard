@@ -9,6 +9,7 @@ export type RadialActionId =
   | 'paste'
   | 'lasso'
   | 'select'
+  | 'hand'
   | 'figures'
   | 'delete-or-undo';
 
@@ -39,6 +40,7 @@ export const RADIAL_SLICES: RadialSliceMeta[] = [
   { id: 'paste', label: 'Paste Text', shortLabel: 'Paste', accent: '#a855f7' },
   { id: 'lasso', label: 'Square Lasso', shortLabel: 'Lasso', accent: '#14b8a6' },
   { id: 'select', label: 'Select', shortLabel: 'Select', accent: '#3b82f6' },
+  { id: 'hand', label: 'Pan Canvas', shortLabel: 'Pan', accent: '#06b6d4' },
   { id: 'figures', label: 'Figures', shortLabel: 'Shapes', accent: '#22c55e' },
   { id: 'delete-or-undo', label: 'Delete / Undo', shortLabel: 'Delete', accent: '#ef4444' },
 ];
@@ -64,7 +66,7 @@ export function getRadialColorSubs(lightCanvas: boolean): RadialColorSubMeta[] {
 }
 
 export const RADIAL_DEAD_ZONE = 26;
-export const RADIAL_OUTER_R = 122;
+export const RADIAL_OUTER_R = 126;
 export const COLOR_ARC_START_DEG = 36;
 export const COLOR_ARC_END_DEG = 180;
 export const FIGURE_ARC_START_DEG = 210;

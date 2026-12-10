@@ -2032,7 +2032,8 @@ export function InkCanvas() {
         actionId === 'eraser' ||
         actionId === 'highlighter' ||
         actionId === 'lasso' ||
-        actionId === 'select'
+        actionId === 'select' ||
+        actionId === 'hand'
       ) {
         setActiveTool(actionId);
         return;

@@ -6,6 +6,7 @@ import {
   ClipboardPaste,
   Diamond,
   Eraser,
+  Hand,
   Highlighter,
   Minus,
   MousePointer2,
@@ -45,6 +46,7 @@ const RADIAL_ICONS: Record<RadialActionId, React.ComponentType<{ className?: str
   paste: ClipboardPaste,
   lasso: BoxSelect,
   select: MousePointer2,
+  hand: Hand,
   figures: Shapes,
   'delete-or-undo': Trash2,
 };
@@ -59,7 +61,7 @@ const FIGURE_ICONS: Partial<Record<ActiveCanvasTool, React.ComponentType<{ class
 };
 
 const INNER_R = 38;
-const LABEL_R = 82;
+const LABEL_R = 85;
 const SUB_INNER_R = RADIAL_OUTER_R + 6;
 const SUB_OUTER_R = RADIAL_OUTER_R + 66;
 const SUB_LABEL_R = (SUB_INNER_R + SUB_OUTER_R) / 2;
