@@ -3,6 +3,16 @@
 All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), aligned with the versioned roadmap in [`ROADMAP.md`](ROADMAP.md).
 
+## [0.1.0] — V0.1: Drawing MVP (2026-12-10)
+
+### Added
+- **Viewport & Geometry Core** (`src/core/geometry/viewport.ts`, `strokeEngine.ts`, `partialErase.ts`): World/screen inverse transforms, zoom-to-cursor, fit viewport, DPR clamping, 5 deterministic `perfect-freehand` ink presets (Ballpoint, Fountain, Pencil, Marker, Highlighter), straight-line constraint, and geometric partial stroke splitting preserving styling.
+- **Command History** (`src/core/history/CommandHistory.ts`): Bounded command transactions (`Add`, `Remove`, `Replace`) where one stroke, drag, or erase equals one undo/redo action, with cross-page target tracking.
+- **Konva 3-Layer Canvas Engine** (`src/features/canvas/InkCanvas.tsx`): Separated grid, committed vector ink, and `requestAnimationFrame` live transient preview layer; Pointer Events with `setPointerCapture`, `getCoalescedEvents`, mouse velocity pressure fallback, two-finger pinch-zoom/pan, best-effort palm rejection + explicit Touch Draw/Pan toggle, and cancellation safety.
+- **Goodnotes-Inspired Editor UI** (`src/features/canvas/EditorWorkspace.tsx`): Blue-accent top bar with inline title, save status pill, undo/redo, primary tools; floating charcoal ink pill with 5 presets, thickness dots, Amber/Lime/Warm Cream/Sky/Coral/White swatches, custom picker, favorites, recent colors, live SVG stroke preview, opacity/smoothing sliders; partial/whole eraser pill; selection transform/recolor/duplicate/lock/delete bar; keyboard shortcut help modal.
+- **Local Dexie Persistence** (`src/storage/local/fileRepository.ts`): Atomic IndexedDB element persistence, separate camera state persistence, debounced `AutosaveCoordinator` with safe-boundary flushes (`visibilitychange`, `pagehide`), and persistent storage request status.
+- **Tests**: 14 unit & integration tests (Vitest) + Playwright Chromium E2E test (`e2e/v01-drawing-mvp.spec.ts`) covering mouse & touch drawing, partial erase split, undo/redo, zoom, and reload persistence.
+
 ## [0.0.1] — Phase 0: Foundation & Project Setup (2026-12-10)
 
 ### Added

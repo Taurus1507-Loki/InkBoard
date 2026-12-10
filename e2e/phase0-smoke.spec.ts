@@ -21,7 +21,7 @@ test.describe('Phase 0 Foundation Smoke', () => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
     await page.getByRole('link', { name: 'Open Canvas' }).click();
-    await expect(page.getByRole('heading', { name: /Editor Workspace/i })).toBeVisible();
+    await expect(page.getByTestId('ink-canvas-surface')).toBeVisible();
 
     expect(errors).toEqual([]);
   });

@@ -1,6 +1,7 @@
 import React from 'react';
-import { BrowserRouter, Link, Route, Routes, useParams } from 'react-router-dom';
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { BookOpen, Moon, PenTool, Sun } from 'lucide-react';
+import { EditorWorkspace } from '@/features/canvas/EditorWorkspace';
 import { useThemeStore } from './themeStore';
 
 class AppErrorBoundary extends React.Component<
@@ -179,33 +180,22 @@ function DashboardRoute() {
   );
 }
 
-function EditorPlaceholderRoute() {
-  const { fileId } = useParams();
-  return (
-    <main className="flex flex-1 flex-col items-center justify-center bg-[var(--bg-canvas)] p-6 text-center">
-      <div className="max-w-md space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-6">
-        <h1 className="text-lg font-semibold text-[var(--text-primary)]">
-          Editor Workspace ({fileId ?? 'untitled'})
-        </h1>
-        <p className="text-sm text-[var(--text-secondary)]">
-          Phase 0 shell route verified. The interactive Konva ink canvas engine activates in V0.1.
-        </p>
-      </div>
-    </main>
-  );
-}
-
 export function App() {
   return (
     <AppErrorBoundary>
       <BrowserRouter>
-        <div className="flex h-full flex-col bg-[var(--bg-app)] text-[var(--text-primary)]">
-          <TopShellBar />
-          <Routes>
-            <Route path="/" element={<DashboardRoute />} />
-            <Route path="/editor/:fileId" element={<EditorPlaceholderRoute />} />
-          </Routes>
-        </div>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <div className="flex h-full flex-col bg-[var(--bg-app)] text-[var(--text-primary)]">
+                <TopShellBar />
+                <DashboardRoute />
+              </div>
+            }
+          />
+          <Route path="/editor/:fileId" element={<EditorWorkspace />} />
+        </Routes>
       </BrowserRouter>
     </AppErrorBoundary>
   );

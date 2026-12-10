@@ -1,0 +1,218 @@
+import { describe, expect, it } from 'vitest';
+import {
+  INK_PRESETS,
+  applyStraightLineConstraint,
+  clampDpr,
+  computeFitViewport,
+  computePointsBBox,
+  getStrokeSvgPath,
+  hitTestStroke,
+  screenToWorld,
+  splitStrokeByEraser,
+  worldToScreen,
+  zoomToPoint,
+} from '@/core/geometry';
+import {
+  CommandHistory,
+  createAddElementsCommand,
+  createReplaceElementsCommand,
+} from '@/core/history/CommandHistory';
+import {
+  CURRENT_SCHEMA_VERSION,
+  createId,
+  type InkToolPreset,
+  type StrokeElement,
+  type StrokePoint,
+} from '@/core/model';
+
+function makeStroke(points: StrokePoint[], overrides: Partial<StrokeElement> = {}): StrokeElement {
+  const now = Date.now();
+  const bbox = computePointsBBox(points, 3);
+  return {
+    id: createId(),
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    fileId: 'file-1',
+    pageId: 'page-1',
+    parentId: null,
+    type: 'stroke',
+    tool: 'ballpoint',
+    zIndex: 1,
+    locked: false,
+    visible: true,
+    points,
+    strokeOptions: {
+      size: 6,
+      thinning: 0.15,
+      smoothing: 0.5,
+      streamline: 0.5,
+      simulatePressure: true,
+    },
+    bbox,
+    transform: {
+      x: bbox[0],
+      y: bbox[1],
+      width: Math.max(1, bbox[2] - bbox[0]),
+      height: Math.max(1, bbox[3] - bbox[1]),
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+    },
+    style: {
+      strokeColor: '#f59e0b',
+      fillColor: 'transparent',
+      strokeWidth: 6,
+      opacity: 1,
+    },
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+describe('Viewport transforms', () => {
+  it('round-trips screen <-> world coordinates accurately', () => {
+    const vp = { x: 140, y: -60, zoom: 1.75 };
+    const world = screenToWorld({ x: 500, y: 320 }, vp);
+    const screen = worldToScreen(world, vp);
+    expect(screen.x).toBeCloseTo(500, 6);
+    expect(screen.y).toBeCloseTo(320, 6);
+  });
+
+  it('keeps the world point under cursor stationary during zoomToPoint', () => {
+    const vp = { x: 40, y: 80, zoom: 1 };
+    const cursor = { x: 300, y: 240 };
+    const worldBefore = screenToWorld(cursor, vp);
+    const next = zoomToPoint(vp, cursor, 2.5);
+    const worldAfter = screenToWorld(cursor, next);
+    expect(worldAfter.x).toBeCloseTo(worldBefore.x, 6);
+    expect(worldAfter.y).toBeCloseTo(worldBefore.y, 6);
+  });
+
+  it('computes fit viewport and clamps DPR to [1, 2]', () => {
+    const fit = computeFitViewport([0, 0, 1000, 500], 800, 600);
+    expect(fit.zoom).toBeGreaterThan(0.5);
+    expect(fit.zoom).toBeLessThanOrEqual(2);
+    expect(clampDpr(3.5)).toBe(2);
+    expect(clampDpr(0.5)).toBe(1);
+  });
+});
+
+describe('Deterministic stroke engine & partial erase', () => {
+  it('generates deterministic non-empty SVG paths for all 5 ink presets', () => {
+    const pts: StrokePoint[] = [
+      [0, 0, 0.4],
+      [20, 10, 0.7],
+      [60, 15, 0.5],
+      [100, 25, 0.3],
+    ];
+    for (const preset of Object.keys(INK_PRESETS) as InkToolPreset[]) {
+      const cfg = INK_PRESETS[preset];
+      const opts = {
+        size: cfg.defaultSize,
+        thinning: cfg.thinning,
+        smoothing: cfg.smoothing,
+        streamline: cfg.streamline,
+        simulatePressure: cfg.simulatePressure,
+      };
+      const pathA = getStrokeSvgPath(pts, opts);
+      const pathB = getStrokeSvgPath(pts, opts);
+      expect(pathA.length).toBeGreaterThan(10);
+      expect(pathA).toBe(pathB);
+    }
+  });
+
+  it('constrains stroke to a straight line between endpoints', () => {
+    const line = applyStraightLineConstraint([
+      [0, 0, 0.5],
+      [25, 99, 0.5],
+      [100, 0, 0.5],
+    ]);
+    expect(line[0]?.[0]).toBe(0);
+    expect(line[line.length - 1]?.[0]).toBe(100);
+    for (const pt of line) {
+      expect(pt[1]).toBeCloseTo(0, 6);
+    }
+  });
+
+  it('splits a horizontal stroke into two styled fragments on partial erase', () => {
+    const stroke = makeStroke(
+      [
+        [0, 50, 0.5],
+        [50, 50, 0.5],
+        [100, 50, 0.5],
+        [150, 50, 0.5],
+        [200, 50, 0.5],
+      ],
+      { tool: 'fountain', style: { strokeColor: '#c6f043', fillColor: 'transparent', strokeWidth: 6, opacity: 0.9 } },
+    );
+
+    expect(hitTestStroke(stroke, { x: 100, y: 52 }, 8)).toBe(true);
+    expect(hitTestStroke(stroke, { x: 100, y: 120 }, 8)).toBe(false);
+
+    const res = splitStrokeByEraser(
+      stroke,
+      [
+        { x: 100, y: 30 },
+        { x: 100, y: 70 },
+      ],
+      14,
+    );
+
+    expect(res.modified).toBe(true);
+    expect(res.replacements.length).toBe(2);
+    expect(res.replacements[0]?.tool).toBe('fountain');
+    expect(res.replacements[0]?.style.strokeColor).toBe('#c6f043');
+    expect(res.replacements[1]?.style.opacity).toBe(0.9);
+  });
+
+  it('does not erase locked strokes', () => {
+    const locked = makeStroke(
+      [
+        [0, 0, 0.5],
+        [100, 0, 0.5],
+      ],
+      { locked: true },
+    );
+    const res = splitStrokeByEraser(locked, [{ x: 50, y: 0 }], 20);
+    expect(res.modified).toBe(false);
+    expect(res.replacements).toHaveLength(1);
+  });
+});
+
+describe('CommandHistory undo/redo transactions', () => {
+  it('executes, undoes, and redoes add and partial-erase replace commands cleanly', () => {
+    const hist = new CommandHistory(50);
+    const s1 = makeStroke([
+      [0, 0, 0.5],
+      [100, 0, 0.5],
+    ]);
+    const s2a = makeStroke([
+      [0, 0, 0.5],
+      [35, 0, 0.5],
+    ]);
+    const s2b = makeStroke([
+      [65, 0, 0.5],
+      [100, 0, 0.5],
+    ]);
+
+    let scene = hist.execute([], createAddElementsCommand('c1', 'page-1', [s1], 'Draw'));
+    expect(scene).toHaveLength(1);
+
+    scene = hist.execute(
+      scene,
+      createReplaceElementsCommand('c2', 'page-1', [s1], [s2a, s2b], 'Partial erase'),
+    );
+    expect(scene).toHaveLength(2);
+
+    const undo1 = hist.undo(scene);
+    expect(undo1.command?.pageId).toBe('page-1');
+    expect(undo1.elements).toHaveLength(1);
+    expect(undo1.elements[0]?.id).toBe(s1.id);
+
+    const undo2 = hist.undo(undo1.elements);
+    expect(undo2.elements).toHaveLength(0);
+
+    const redo1 = hist.redo(undo2.elements);
+    expect(redo1.elements).toHaveLength(1);
+  });
+});

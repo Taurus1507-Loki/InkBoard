@@ -29,16 +29,16 @@
 ---
 
 ## V0.1 — Drawing MVP
-- [ ] Implement world/screen coordinate transforms, pan/zoom-to-cursor, DPR clamping, and viewport controller (`src/core/geometry/` + `src/features/canvas/`)
-- [ ] Implement Pointer Events pipeline (`setPointerCapture`, `getCoalescedEvents`, `requestAnimationFrame` transient layer, mouse pressure fallback, two-finger pan/zoom, best-effort palm rejection + finger-drawing toggle, `pointercancel` safety)
-- [ ] Implement deterministic `perfect-freehand` ink presets: Ballpoint, Fountain-style, Pencil-style, Marker, Highlighter (color, width, opacity, smoothing, pressure response, straight-line constraint, stroke previews)
-- [ ] Implement color palette (charcoal/amber/lime defaults, custom color picker, recent colors, favorites) and thickness/opacity controls
-- [ ] Implement whole-stroke eraser AND partial stroke eraser (geometric stroke splitting preserving styling)
-- [ ] Implement selection tool (select, move, scale, rotate, duplicate, recolor, lock/unlock, delete)
-- [ ] Implement command transaction engine & bounded undo/redo stack (1 stroke or 1 drag = 1 undo action) + keyboard shortcuts
-- [ ] Implement Dexie/IndexedDB local storage (`src/storage/local/`), debounced autosave with `saving`/`saved`/`error` states, safe-boundary flushes, camera-state separation, and persistent storage request/notice
-- [ ] Write unit tests (transforms, strokes, partial erase, commands, serialization), integration tests (Dexie save/reload), and Playwright E2E tests (mouse + simulated touch draw, erase, undo, zoom, reload persistence)
-- [ ] Verify live in browser agent, record real results in `docs/TEST_REPORT.md`, update docs, create Git checkpoint, and request approval for V0.2
+- [x] Implement world/screen coordinate transforms, pan/zoom-to-cursor, DPR clamping, and viewport controller (`src/core/geometry/` + `src/features/canvas/`)
+- [x] Implement Pointer Events pipeline (`setPointerCapture`, `getCoalescedEvents`, `requestAnimationFrame` transient layer, mouse pressure fallback, two-finger pan/zoom, best-effort palm rejection + finger-drawing toggle, `pointercancel` safety)
+- [x] Implement deterministic `perfect-freehand` ink presets: Ballpoint, Fountain-style, Pencil-style, Marker, Highlighter (color, width, opacity, smoothing, pressure response, straight-line constraint, stroke previews)
+- [x] Implement color palette (charcoal/amber/lime defaults, custom color picker, recent colors, favorites) and thickness/opacity controls
+- [x] Implement whole-stroke eraser AND partial stroke eraser (geometric stroke splitting preserving styling)
+- [x] Implement selection tool (select, move, scale, rotate, duplicate, recolor, lock/unlock, delete)
+- [x] Implement command transaction engine & bounded undo/redo stack (1 stroke or 1 drag = 1 undo action) + keyboard shortcuts
+- [x] Implement Dexie/IndexedDB local storage (`src/storage/local/`), debounced autosave with `saving`/`saved`/`error` states, safe-boundary flushes, camera-state separation, and persistent storage request/notice
+- [x] Write unit tests (transforms, strokes, partial erase, commands, serialization), integration tests (Dexie save/reload), and Playwright E2E tests (mouse + simulated touch draw, erase, undo, zoom, reload persistence)
+- [x] Verify in Chromium (Playwright E2E + visual screenshot check), record real results in `docs/TEST_REPORT.md`, update docs, and create Git checkpoint
 
 ---
 

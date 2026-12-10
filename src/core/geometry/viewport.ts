@@ -1,0 +1,90 @@
+import type { BoundingBox, Point2D } from '@/core/model';
+
+export interface ViewportTransform {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export const MIN_ZOOM = 0.1;
+export const MAX_ZOOM = 8;
+
+export function clampZoom(zoom: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+}
+
+export function clampDpr(rawDpr: number): number {
+  if (!Number.isFinite(rawDpr) || rawDpr <= 0) return 1;
+  return Math.min(2, Math.max(1, rawDpr));
+}
+
+export function screenToWorld(screen: Point2D, viewport: ViewportTransform): Point2D {
+  return {
+    x: (screen.x - viewport.x) / viewport.zoom,
+    y: (screen.y - viewport.y) / viewport.zoom,
+  };
+}
+
+export function worldToScreen(world: Point2D, viewport: ViewportTransform): Point2D {
+  return {
+    x: world.x * viewport.zoom + viewport.x,
+    y: world.y * viewport.zoom + viewport.y,
+  };
+}
+
+export function zoomToPoint(
+  viewport: ViewportTransform,
+  screenAnchor: Point2D,
+  nextZoomRaw: number,
+): ViewportTransform {
+  const nextZoom = clampZoom(nextZoomRaw);
+  const worldBefore = screenToWorld(screenAnchor, viewport);
+  return {
+    zoom: nextZoom,
+    x: screenAnchor.x - worldBefore.x * nextZoom,
+    y: screenAnchor.y - worldBefore.y * nextZoom,
+  };
+}
+
+export function computeFitViewport(
+  contentBox: BoundingBox,
+  viewportWidth: number,
+  viewportHeight: number,
+  padding = 48,
+): ViewportTransform {
+  const contentW = Math.max(1, contentBox[2] - contentBox[0]);
+  const contentH = Math.max(1, contentBox[3] - contentBox[1]);
+  const availW = Math.max(40, viewportWidth - padding * 2);
+  const availH = Math.max(40, viewportHeight - padding * 2);
+  const zoom = clampZoom(Math.min(availW / contentW, availH / contentH, 2));
+  const centerX = (contentBox[0] + contentBox[2]) / 2;
+  const centerY = (contentBox[1] + contentBox[3]) / 2;
+  return {
+    zoom,
+    x: viewportWidth / 2 - centerX * zoom,
+    y: viewportHeight / 2 - centerY * zoom,
+  };
+}
+
+export function boxesIntersect(a: BoundingBox, b: BoundingBox): boolean {
+  return a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+}
+
+export function expandBox(box: BoundingBox, pad: number): BoundingBox {
+  return [box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad];
+}
+
+export function unionBoxes(boxes: BoundingBox[]): BoundingBox | null {
+  if (boxes.length === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const box of boxes) {
+    if (box[0] < minX) minX = box[0];
+    if (box[1] < minY) minY = box[1];
+    if (box[2] > maxX) maxX = box[2];
+    if (box[3] > maxY) maxY = box[3];
+  }
+  return [minX, minY, maxX, maxY];
+}

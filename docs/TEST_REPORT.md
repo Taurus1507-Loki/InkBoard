@@ -27,3 +27,19 @@
 - **Environment Resolution (ADR-007)**: Windows Smart App Control blocked unsigned native `.node` binaries (`@rollup/rollup-win32-x64-msvc`, `@tailwindcss/oxide-win32-x64-msvc`). Resolved cleanly via official `@rollup/wasm-node` override and pure-JS Tailwind CSS v3.4 (`postcss` + `autoprefixer`).
 - **Known Limitations**: Phase 0 is the foundation shell; canvas drawing engine begins in V0.1.
 - **Verdict**: **PASS** — Proceeding to V0.1 (Drawing MVP).
+
+---
+
+## V0.1 — Drawing MVP Gate — 2026-12-10 — PASS
+
+- **Commands Executed & Real Results**:
+  - `npm run lint` (`eslint .`): **PASS** (0 errors, 0 warnings)
+  - `npm run typecheck` (`tsc --noEmit`): **PASS** (0 errors)
+  - `npm test` (`vitest run`): **PASS** — 4 test files, 14/14 tests passed (`model.test.ts` 4, `geometry.test.ts` 8, `db.test.ts` 1, `autosave.test.ts` 1)
+  - `npm run build` (`tsc --noEmit && vite build`): **PASS** (6.85s)
+  - `npm run test:e2e` (`playwright test`): **PASS** — 2/2 Chromium E2E tests passed (`phase0-smoke.spec.ts`, `v01-drawing-mvp.spec.ts` verifying mouse + touch ink, partial erase splitting 1->2 strokes, undo/redo, zoom, IndexedDB reload persistence, 0 page errors)
+- **Visual Verification**:
+  - Host Chrome DevTools remote debugging (`DevToolsActivePort`) was unavailable for the browser subagent; visual UI verification was performed using real Chromium screenshots captured by Playwright (`docs/screenshots/v01-drawing-mvp.png`).
+- **Known Limitations / Manual Hardware Pending**:
+  - Real active stylus pressure/palm rejection requires manual physical hardware testing (Windows Ink / Surface / iPad / Wacom); simulated Playwright pointer events verify event plumbing only.
+- **Verdict**: **PASS** — Proceeding to V0.2 (Notebook & PDF Annotation).

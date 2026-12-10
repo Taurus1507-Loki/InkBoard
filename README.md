@@ -15,7 +15,7 @@
 
 ## Project Status
 
-- **Current Stage**: Environment inspected, specification extracted, architecture & roadmap prepared for review — ready to begin **Phase 0 (Foundation)** and **V0.1 (Drawing MVP)** upon approval.
+- **Current Stage**: **Phase 0 (Foundation)** completed; **V0.1 (Drawing MVP)** implemented and undergoing verification.
 
 ---
 
