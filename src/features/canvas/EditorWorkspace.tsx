@@ -2254,6 +2254,9 @@ export function EditorWorkspace() {
               </span>
             </span>
             <span data-testid="element-count">{pageElements.length} strokes</span>
+            <span className="rounded bg-[var(--bg-surface-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
+              v0.5.3
+            </span>
             {pages.length > 1 && (
               <div className="flex items-center gap-1">
                 <button

@@ -998,7 +998,7 @@ export function InkCanvas() {
     currentScreen: Point2D;
     anchorWorld: Point2D;
     expandedSub: 'figures' | 'colors' | null;
-    triggerMode: 'press' | 'pen-hover';
+    triggerMode: 'press' | 'pen-hover' | 'tap';
   } | null>(null);
   const radialMenuRef = useRef<{
     pointerId: number;
@@ -1006,8 +1006,9 @@ export function InkCanvas() {
     currentScreen: Point2D;
     anchorWorld: Point2D;
     expandedSub: 'figures' | 'colors' | null;
-    triggerMode: 'press' | 'pen-hover';
+    triggerMode: 'press' | 'pen-hover' | 'tap';
   } | null>(null);
+  const lastRadialCloseAtRef = useRef<number>(0);
 
   const theme = useThemeStore((s) => s.theme);
   const pages = useCanvasStore((s) => s.pages);
@@ -1614,6 +1615,66 @@ export function InkCanvas() {
       }
     }
 
+    // If Radial Tool Meter is currently open in tap-to-pick mode (e.g. triggered via Samsung S-Pen contextmenu),
+    // let the user tap any slice/sub-arc (or center/outside to cancel)!
+    if (radialMenuRef.current && radialMenuRef.current.triggerMode === 'tap') {
+      e.preventDefault();
+      const rm = radialMenuRef.current;
+      const dx = screenPt.x - rm.anchorScreen.x;
+      const dy = screenPt.y - rm.anchorScreen.y;
+      const subFigIdx = rm.expandedSub === 'figures' ? computeFigureSubIndex(dx, dy) : null;
+      const subColIdx = rm.expandedSub === 'colors' ? computeColorSubIndex(dx, dy) : null;
+      if (subFigIdx !== null) {
+        radialMenuRef.current = null;
+        lastRadialCloseAtRef.current = Date.now();
+        setRadialMenu(null);
+        setActiveTool(RADIAL_FIGURE_SUBS[subFigIdx]!.tool);
+        return;
+      }
+      if (subColIdx !== null) {
+        const picked = getRadialColorSubs(lightCanvas)[subColIdx];
+        radialMenuRef.current = null;
+        lastRadialCloseAtRef.current = Date.now();
+        setRadialMenu(null);
+        if (picked) {
+          setInkColor(picked.color);
+          if (useCanvasStore.getState().selectedIds.length > 0) {
+            recolorSelected(picked.color);
+          }
+        }
+        return;
+      }
+      const dist = Math.hypot(dx, dy);
+      if (dist <= RADIAL_OUTER_R + 12) {
+        const idx = computeRadialSliceIndex(dx, dy, RADIAL_SLICES.length, RADIAL_DEAD_ZONE);
+        if (idx !== null) {
+          const slice = RADIAL_SLICES[idx]!;
+          if (slice.id === 'figures' && rm.expandedSub !== 'figures') {
+            const expanded = { ...rm, currentScreen: screenPt, expandedSub: 'figures' as const };
+            radialMenuRef.current = expanded;
+            setRadialMenu(expanded);
+            return;
+          }
+          if (slice.id === 'colors' && rm.expandedSub !== 'colors') {
+            const expanded = { ...rm, currentScreen: screenPt, expandedSub: 'colors' as const };
+            radialMenuRef.current = expanded;
+            setRadialMenu(expanded);
+            return;
+          }
+          radialMenuRef.current = null;
+          lastRadialCloseAtRef.current = Date.now();
+          setRadialMenu(null);
+          executeRadialAction(slice.id, rm.anchorWorld);
+          return;
+        }
+      }
+      // Tapped center dead-zone or outside -> cancel cleanly
+      radialMenuRef.current = null;
+      lastRadialCloseAtRef.current = Date.now();
+      setRadialMenu(null);
+      return;
+    }
+
     // Right-click & hold (mouse) OR Samsung S-Pen / stylus side button press opens the Radial Tool Meter!
     // If pressed directly on an unselected figure/text/line/stroke on any page, auto-select it so Delete & Color work immediately!
     if (isRadialTriggerPointerDown(e)) {
@@ -2021,6 +2082,52 @@ export function InkCanvas() {
     const screenPt = getLocalScreenPoint(e.clientX, e.clientY);
     if (spotlightEnabled) setSpotlightPos(screenPt);
 
+    // Android/Samsung Chromium quirk: S-Pen ACTION_DOWN sometimes reports button=0/buttons=1
+    // and only sets BUTTON_STYLUS_PRIMARY (buttons & 32 or buttons & 2) on the first pointermove!
+    // Promote seamlessly into the Radial Tool Meter and discard the tiny accidental dot!
+    if (
+      e.pointerType === 'pen' &&
+      !radialMenuRef.current &&
+      activeDrawPointerIdRef.current === e.pointerId &&
+      isPenSideButtonHeld({ pointerType: e.pointerType, button: e.button, buttons: e.buttons })
+    ) {
+      lastPenTimeRef.current = Date.now();
+      activeDrawPointerIdRef.current = null;
+      drawPointsRef.current = [];
+      erasePathRef.current = [];
+      clearTransientPreview();
+      setShapeDraft(null);
+      setConnectorDraft(null);
+      setMarqueeDraft(null);
+
+      const moveWorld = screenToWorld(screenPt, camera);
+      const moveSheet = continuousLayout
+        ? findSheetAtWorldPoint(continuousLayout, moveWorld)
+        : null;
+      const targetSheet = moveSheet ?? continuousLayout?.activeSheet ?? null;
+      const anchorLocal = targetSheet
+        ? clampPointToFixedPage(worldToSheetLocal(moveWorld, targetSheet), targetSheet.page)
+        : moveWorld;
+      const hitOnSideBtn = hitTestTopElement(anchorLocal, targetSheet?.pageId ?? activePageId);
+      if (hitOnSideBtn && (moveSheet?.pageId !== activePageId || !selectedSet.has(hitOnSideBtn.id))) {
+        if (moveSheet && moveSheet.pageId !== activePageId) {
+          setActivePage(moveSheet.pageId, { scrollIntoView: false });
+        }
+        setSelectedIds([hitOnSideBtn.parentId ?? hitOnSideBtn.id]);
+      }
+      const promotedRadial = {
+        pointerId: e.pointerId,
+        anchorScreen: screenPt,
+        currentScreen: screenPt,
+        anchorWorld: anchorLocal,
+        expandedSub: null as 'figures' | 'colors' | null,
+        triggerMode: 'press' as const,
+      };
+      radialMenuRef.current = promotedRadial;
+      setRadialMenu(promotedRadial);
+      return;
+    }
+
     // Samsung S-Pen hover side-button support:
     // Holding the S-Pen button while hovering opens the Radial Tool Meter;
     // moving the hovering pen steers the needle, and releasing the button (buttons === 0) commits!
@@ -2061,7 +2168,10 @@ export function InkCanvas() {
       return;
     }
 
-    if (radialMenuRef.current && radialMenuRef.current.pointerId === e.pointerId) {
+    if (
+      radialMenuRef.current &&
+      (radialMenuRef.current.pointerId === e.pointerId || radialMenuRef.current.triggerMode === 'tap')
+    ) {
       const prev = radialMenuRef.current;
       // If opened via S-Pen hover side button and the side button is released while hovering, commit selection!
       if (
@@ -2460,7 +2570,9 @@ export function InkCanvas() {
   const finishPointerInteraction = (pointerId: number, cancelled: boolean) => {
     if (radialMenuRef.current && radialMenuRef.current.pointerId === pointerId) {
       const rm = radialMenuRef.current;
+      if (rm.triggerMode === 'tap') return;
       radialMenuRef.current = null;
+      lastRadialCloseAtRef.current = Date.now();
       setRadialMenu(null);
       if (!cancelled) {
         const dx = rm.currentScreen.x - rm.anchorScreen.x;
@@ -2889,15 +3001,45 @@ export function InkCanvas() {
         cursor: hoverResizeCursor ?? undefined,
       }}
       onContextMenu={(e) => {
-        if ((e.target as HTMLElement).tagName !== 'TEXTAREA') {
-          e.preventDefault();
+        if ((e.target as HTMLElement).tagName === 'TEXTAREA') return;
+        e.preventDefault();
+        // Fallback for Samsung Galaxy Tab S-Pen & touch browsers that fire `contextmenu`
+        // instead of pointerdown button=2/5 when pressing the S-Pen side button!
+        if (radialMenuRef.current || Date.now() - lastRadialCloseAtRef.current < 350) return;
+        const sp = getLocalScreenPoint(e.clientX, e.clientY);
+        const cw = screenToWorld(sp, camera);
+        const sheet = continuousLayout ? findSheetAtWorldPoint(continuousLayout, cw) : null;
+        if (sheet && sheet.pageId !== activePageId) {
+          setActivePage(sheet.pageId, { scrollIntoView: false });
         }
+        const targetSheet = sheet ?? continuousLayout?.activeSheet ?? null;
+        const anchorLocal = targetSheet
+          ? clampPointToFixedPage(worldToSheetLocal(cw, targetSheet), targetSheet.page)
+          : cw;
+        const hit = hitTestTopElement(anchorLocal, targetSheet?.pageId ?? activePageId);
+        if (hit && (sheet?.pageId !== activePageId || !selectedSet.has(hit.id))) {
+          setSelectedIds([hit.parentId ?? hit.id]);
+        }
+        const tapRadial = {
+          pointerId: -1,
+          anchorScreen: sp,
+          currentScreen: sp,
+          anchorWorld: anchorLocal,
+          expandedSub: null as 'figures' | 'colors' | null,
+          triggerMode: 'tap' as const,
+        };
+        radialMenuRef.current = tapRadial;
+        setRadialMenu(tapRadial);
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={(e) => finishPointerInteraction(e.pointerId, false)}
       onPointerCancel={(e) => finishPointerInteraction(e.pointerId, true)}
-      onLostPointerCapture={(e) => finishPointerInteraction(e.pointerId, false)}
+      onLostPointerCapture={(e) => {
+        // Never abort an active Radial Tool Meter on Android Chrome lostpointercapture quirks
+        if (radialMenuRef.current && radialMenuRef.current.pointerId === e.pointerId) return;
+        finishPointerInteraction(e.pointerId, false);
+      }}
       onPointerLeave={() => {
         setEraserCursor(null);
         setSpotlightPos(null);

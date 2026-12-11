@@ -131,7 +131,7 @@ function TopShellBar() {
           className="hidden items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/95 md:inline-flex"
         >
           {!isOnline && <WifiOff className="h-3 w-3 text-amber-300" aria-hidden="true" />}
-          {isOnline ? 'Local-First · Offline Ready' : 'Offline Mode · Local Storage Active'}
+          {isOnline ? 'v0.5.3 · Offline Ready' : 'v0.5.3 · Offline Mode'}
         </span>
         {!isStandalone && (
           <button
