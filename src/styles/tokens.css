@@ -4,7 +4,7 @@
 
 @font-face {
   font-family: 'Excalifont';
-  src: url('/fonts/Excalifont-Regular.woff2') format('woff2');
+  src: url('../assets/fonts/Excalifont-Regular.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
@@ -12,7 +12,7 @@
 
 @font-face {
   font-family: 'Virgil';
-  src: url('/fonts/Virgil-Regular.woff2') format('woff2');
+  src: url('../assets/fonts/Virgil-Regular.woff2') format('woff2');
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;

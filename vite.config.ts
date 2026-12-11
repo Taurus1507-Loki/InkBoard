@@ -3,7 +3,11 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import path from 'node:path';
 
+const rawBase = process.env.VITE_BASE_PATH || '/';
+const normalizedBase = `/${rawBase.replace(/^\/+|\/+$/g, '')}/`.replace(/^\/\/+$/, '/');
+
 export default defineConfig({
+  base: normalizedBase,
   plugins: [
     react(),
     VitePWA({
@@ -13,8 +17,6 @@ export default defineConfig({
         'icons/icon-192.png',
         'icons/icon-512.png',
         'icons/apple-touch-icon.png',
-        'fonts/Excalifont-Regular.woff2',
-        'fonts/Virgil-Regular.woff2',
       ],
       manifest: {
         name: 'InkBoard Studio',
@@ -25,23 +27,23 @@ export default defineConfig({
         background_color: '#1b1c1e',
         display: 'standalone',
         orientation: 'any',
-        start_url: '/',
-        scope: '/',
+        start_url: normalizedBase,
+        scope: normalizedBase,
         icons: [
           {
-            src: '/icons/icon-192.png',
+            src: `${normalizedBase}icons/icon-192.png`,
             sizes: '192x192',
             type: 'image/png',
             purpose: 'any',
           },
           {
-            src: '/icons/icon-512.png',
+            src: `${normalizedBase}icons/icon-512.png`,
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any maskable',
           },
           {
-            src: '/icon.svg',
+            src: `${normalizedBase}icon.svg`,
             sizes: 'any',
             type: 'image/svg+xml',
             purpose: 'any',
@@ -51,7 +53,7 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,mjs,woff2}'],
         maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-        navigateFallback: '/index.html',
+        navigateFallback: `${normalizedBase}index.html`,
         cleanupOutdatedCaches: true,
       },
     }),
