@@ -787,6 +787,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
     );
     const removedGhosts = cleanedElements.length !== scene.elements.length;
 
+    const isCompactScreen = typeof window !== 'undefined' && window.innerWidth < 768;
+
     set({
       loading: false,
       file: scene.file,
@@ -798,8 +800,8 @@ export const useCanvasStore = create<CanvasEditorState>((set, get) => ({
       viewMode: defaultViewMode,
       splitRatio: scene.camera?.splitRatio ?? 0.5,
       activeTool: isWhiteboard ? 'select' : 'pen',
-      leftSidebarOpen: scene.pages.length > 1 || scene.file.mode === 'notebook',
-      rightInspectorOpen: isWhiteboard,
+      leftSidebarOpen: !isCompactScreen && (scene.pages.length > 1 || scene.file.mode === 'notebook'),
+      rightInspectorOpen: !isCompactScreen && isWhiteboard,
       showMinimap: isWhiteboard,
       showGrid: isWhiteboard,
       canUndo: false,

@@ -15,6 +15,7 @@ import {
   Grid,
   Layers,
   List,
+  Menu,
   Pin,
   Plus,
   RotateCcw,
@@ -75,6 +76,7 @@ export function Dashboard() {
   const [sortKey, setSortKey] = useState<SortKey>('updatedAt');
   const [viewLayout, setViewLayout] = useState<'grid' | 'list'>('grid');
   const [loading, setLoading] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // Modals
   const [showNewFileModal, setShowNewFileModal] = useState(false);
@@ -242,9 +244,22 @@ export function Dashboard() {
   };
 
   return (
-    <div className="flex flex-1 overflow-hidden">
-      {/* Left Organization Rail */}
-      <aside className="flex w-60 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3">
+    <div className="relative flex flex-1 overflow-hidden">
+      {/* Mobile/Tablet Sidebar Backdrop */}
+      {mobileSidebarOpen && (
+        <div
+          aria-hidden="true"
+          onClick={() => setMobileSidebarOpen(false)}
+          className="fixed inset-0 top-12 z-30 bg-black/50 md:hidden"
+        />
+      )}
+
+      {/* Left Organization Rail (slide-over drawer on phones, docked on tablet/desktop) */}
+      <aside
+        className={`${
+          mobileSidebarOpen ? 'fixed inset-y-0 left-0 top-12 z-40 flex shadow-2xl' : 'hidden'
+        } w-60 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] p-3 md:static md:inset-auto md:z-auto md:flex md:shadow-none`}
+      >
         <div className="mb-3 flex items-center gap-1.5">
           <select
             aria-label="Select workspace"
@@ -291,6 +306,7 @@ export function Dashboard() {
                 onClick={() => {
                   setFilter(item.id);
                   setActiveFolderId(null);
+                  setMobileSidebarOpen(false);
                 }}
                 className={`flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left font-medium ${
                   active
@@ -390,10 +406,18 @@ export function Dashboard() {
       </aside>
 
       {/* Main Content Area */}
-      <main className="flex flex-1 flex-col overflow-y-auto p-6">
+      <main className="flex flex-1 flex-col overflow-y-auto p-4 md:p-6">
         {/* Top Action & Search Header */}
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 md:mb-5 md:gap-3">
           <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--text-primary)]">
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen((v) => !v)}
+              aria-label="Toggle workspace folders menu"
+              className="mr-1 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] md:hidden"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
             <button
               type="button"
               onClick={() => setActiveFolderId(null)}
@@ -411,8 +435,8 @@ export function Dashboard() {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <div className="relative flex-1 sm:flex-none">
               <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--text-muted)]" />
               <input
                 type="search"
@@ -420,7 +444,7 @@ export function Dashboard() {
                 placeholder="Search titles, tags & text..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-56 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)]"
+                className="w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] sm:w-56"
               />
             </div>
 

@@ -789,10 +789,10 @@ export function EditorWorkspace() {
         className="hidden"
       />
 
-      {/* Top Blue Accent Bar (hidden in Teaching Presentation Mode) */}
+      {/* Top Blue Accent Bar (hidden in Teaching Presentation Mode; smooth horizontal scroll on small phones) */}
       {!presentationMode && (
         <header
-          className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-3"
+          className="no-scrollbar flex h-12 shrink-0 items-center justify-between gap-2 overflow-x-auto border-b px-2.5 sm:px-3"
           style={{
             backgroundColor: 'var(--accent-bar-bg)',
             borderColor: 'var(--accent-bar-border)',
@@ -800,7 +800,7 @@ export function EditorWorkspace() {
           }}
         >
           {/* Left: Home, Sidebar toggle, Title, Undo/Redo */}
-          <div className="flex min-w-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <Link
               to="/"
               aria-label="Back to Dashboard"
@@ -926,7 +926,7 @@ export function EditorWorkspace() {
           <div
             role="group"
             aria-label="View mode"
-            className="hidden items-center rounded-lg bg-black/20 p-0.5 text-[11px] font-medium sm:flex"
+            className="flex shrink-0 items-center rounded-lg bg-black/20 p-0.5 text-[11px] font-medium"
           >
             {(
               [
@@ -953,7 +953,7 @@ export function EditorWorkspace() {
           </div>
 
           {/* Right: History, Export, Present, Touch, Grid, Theme */}
-          <div className="flex items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={async () => {
@@ -1003,8 +1003,8 @@ export function EditorWorkspace() {
                   ? 'Finger Drawing ON (best-effort palm rejection pauses touch while stylus is active)'
                   : 'Finger Drawing OFF (touch pans canvas; stylus draws)'
               }
-              className={`hidden h-8 items-center rounded-md px-2 text-[11px] font-medium xl:inline-flex ${
-                fingerDrawingEnabled ? 'bg-white/20 text-white' : 'bg-black/20 text-white/75'
+              className={`inline-flex h-8 shrink-0 items-center rounded-md px-2 text-[11px] font-medium ${
+                fingerDrawingEnabled ? 'bg-white/20 text-white' : 'bg-black/25 text-white/85'
               }`}
             >
               {fingerDrawingEnabled ? 'Touch: Draw' : 'Touch: Pan'}
@@ -1059,9 +1059,20 @@ export function EditorWorkspace() {
         </header>
       )}
 
-      {/* Body: Collapsible Page Sidebar + Document/Split/Canvas */}
-      <div className="flex flex-1 overflow-hidden">
-        {!presentationMode && leftSidebarOpen && viewMode !== 'document' && <PageSidebar />}
+      {/* Body: Collapsible Page Sidebar (overlay drawer on mobile/portrait tablet) + Document/Split/Canvas */}
+      <div className="relative flex flex-1 overflow-hidden">
+        {!presentationMode && leftSidebarOpen && viewMode !== 'document' && (
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => setLeftSidebarOpen(false)}
+              className="fixed inset-0 top-12 z-30 bg-black/45 md:hidden"
+            />
+            <div className="fixed inset-y-0 left-0 top-12 z-40 flex shadow-2xl md:static md:inset-auto md:z-auto md:shadow-none">
+              <PageSidebar />
+            </div>
+          </>
+        )}
 
         {viewMode !== 'canvas' && (
           <div
@@ -1447,7 +1458,7 @@ export function EditorWorkspace() {
             <div
               role="region"
               aria-label="Eraser controls"
-              className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-1.5 shadow-[var(--shadow-float)]"
+              className="no-scrollbar absolute left-1/2 top-3 z-20 flex max-w-[calc(100vw-16px)] -translate-x-1/2 items-center gap-3 overflow-x-auto rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-1.5 shadow-[var(--shadow-float)]"
             >
               <div className="flex items-center gap-1">
                 <button
@@ -2036,7 +2047,7 @@ export function EditorWorkspace() {
               <div
                 role="region"
                 aria-label="Figure and text color palette"
-                className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-float)]"
+                className="no-scrollbar pointer-events-auto absolute left-1/2 top-3 z-20 flex max-w-[calc(100vw-16px)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-float)]"
               >
                 <span className="pr-1 text-[11px] font-medium capitalize text-[var(--text-secondary)]">
                   {activeTool}
@@ -2084,7 +2095,7 @@ export function EditorWorkspace() {
             <div
               role="region"
               aria-label="Selection actions"
-              className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-float)]"
+              className="no-scrollbar absolute left-1/2 top-3 z-20 flex max-w-[calc(100vw-16px)] -translate-x-1/2 flex-nowrap items-center gap-2 overflow-x-auto rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 shadow-[var(--shadow-float)] sm:flex-wrap"
             >
               <span className="px-1 text-xs font-medium text-[var(--text-secondary)]">
                 {selectedIds.length} selected
@@ -2176,8 +2187,19 @@ export function EditorWorkspace() {
           )}
         </div>
 
-        {/* Right Properties, Layers & Auto-Layout Inspector (hides during handwriting) */}
-        {!presentationMode && viewMode !== 'document' && rightInspectorOpen && <RightInspector />}
+        {/* Right Properties, Layers & Auto-Layout Inspector (overlay drawer on mobile/portrait tablet) */}
+        {!presentationMode && viewMode !== 'document' && rightInspectorOpen && (
+          <>
+            <div
+              aria-hidden="true"
+              onClick={() => setRightInspectorOpen(false)}
+              className="fixed inset-0 top-12 z-30 bg-black/45 md:hidden"
+            />
+            <div className="fixed inset-y-0 right-0 top-12 z-40 flex shadow-2xl md:static md:inset-auto md:z-auto md:shadow-none">
+              <RightInspector />
+            </div>
+          </>
+        )}
       </div>
 
       {/* Mermaid Diagram-as-Code Modal */}
@@ -2200,7 +2222,10 @@ export function EditorWorkspace() {
 
       {/* Bottom Navigation, Page Switcher & Zoom Bar */}
       {!presentationMode && (
-        <footer className="flex h-10 shrink-0 items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-secondary)]">
+        <footer
+          style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+          className="no-scrollbar flex min-h-[2.5rem] shrink-0 items-center justify-between gap-2 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-secondary)] sm:px-3"
+        >
           <div className="flex items-center gap-3">
             <span
               data-testid="save-status"
