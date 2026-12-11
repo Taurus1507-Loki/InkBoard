@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlignCenter,
   AlignLeft,
@@ -197,6 +197,7 @@ const STICKY_NOTE_SWATCHES = [
 
 export function EditorWorkspace() {
   const { fileId } = useParams();
+  const navigate = useNavigate();
   const resolvedFileId = fileId || DEFAULT_SCRATCHPAD_FILE_ID;
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -507,7 +508,12 @@ export function EditorWorkspace() {
         : { x: window.innerWidth / 2, y: (window.innerHeight - 96) / 2 };
       const storeState = useCanvasStore.getState();
       const worldCenter = screenToWorld(centerScreen, storeState.camera);
-      const layout = computeContinuousPageLayout(storeState.pages, storeState.activePageId);
+      const layout = computeContinuousPageLayout(
+        storeState.pages,
+        storeState.activePageId,
+        undefined,
+        storeState.pageLayoutMode,
+      );
       let pasteCenter = worldCenter;
       if (layout) {
         const targetSheet =
@@ -1070,6 +1076,13 @@ export function EditorWorkspace() {
               }}
               onEditCodeDiagram={(diag) => openCodeDiagramModal(diag.id)}
               onCreateCodeDiagram={() => openCodeDiagramModal(null)}
+              onNavigateToFile={(targetFileId) => {
+                void flushSave().then(() => navigate(`/editor/${targetFileId}`));
+              }}
+              onNavigateToPage={(targetPageId) => {
+                setActivePage(targetPageId);
+                if (viewMode === 'document') setViewMode('split');
+              }}
             />
           </div>
         )}

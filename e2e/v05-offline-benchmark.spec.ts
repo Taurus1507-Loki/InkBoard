@@ -19,9 +19,11 @@ test.describe('V0.5 Offline PWA, Fresh-Browser Restore & Performance Benchmarks 
     const surface = page.getByTestId('ink-canvas-surface');
     await expect(surface).toBeVisible();
     const box = await surface.boundingBox();
-    await page.mouse.move(box!.x + 140, box!.y + 200);
+    const cx = box!.x + box!.width / 2;
+    const cy = box!.y + box!.height / 2;
+    await page.mouse.move(cx - 60, cy - 20);
     await page.mouse.down();
-    await page.mouse.move(box!.x + 320, box!.y + 220, { steps: 8 });
+    await page.mouse.move(cx + 60, cy + 20, { steps: 8 });
     await page.mouse.up();
     await expect(page.getByTestId('element-count')).toHaveText('1 strokes');
     await expect(page.getByTestId('save-status')).toContainText('Saved');

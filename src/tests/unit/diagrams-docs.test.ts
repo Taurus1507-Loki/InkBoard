@@ -13,11 +13,22 @@ import {
   extractMermaidErrorLine,
 } from '@/features/diagrams/mermaidService';
 import { buildPortableMarkdownZip } from '@/export/portableExport';
+import { computeContinuousPageLayout } from '@/core/geometry';
+import {
+  createCustomStylePreset,
+  createSavedComponent,
+} from '@/features/canvas/customLibrary';
+import {
+  extractInternalFileLinks,
+  findBacklinksForFile,
+} from '@/storage/local/documentRepository';
+import { InkBoardDatabase } from '@/storage/local/db';
 import {
   CURRENT_SCHEMA_VERSION,
   createId,
   type CodeDiagramElement,
   type DocumentBlock,
+  type ShapeElement,
   type FileRecord,
 } from '@/core/model';
 
@@ -133,5 +144,139 @@ describe('V0.4 Technical Docs, Markdown Codec & Diagram-as-Code', () => {
     const mdText = await mdFile!.async('string');
     expect(mdText).toContain('```mermaid');
     expect(mdText).toContain('./assets/diagram-1.svg');
+  });
+
+  it('extracts internal #file/ links, discovers cross-file backlinks, supports single-page mode, and normalizes reusable components', async () => {
+    expect(
+      extractInternalFileLinks('See [Arch](#file/file-arch) and [Notes](#file/file-notes-2).'),
+    ).toEqual(['file-arch', 'file-notes-2']);
+
+    const testDb = new InkBoardDatabase(`test-backlinks-${createId()}`);
+    const now = Date.now();
+    await testDb.files.bulkPut([
+      {
+        id: 'doc-a',
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        workspaceId: 'ws-1',
+        folderId: null,
+        title: 'API Overview',
+        mode: 'document',
+        tags: [],
+        pinned: false,
+        archived: false,
+        activePageId: null,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      },
+      {
+        id: 'doc-b',
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        workspaceId: 'ws-1',
+        folderId: null,
+        title: 'Auth Spec',
+        mode: 'document',
+        tags: [],
+        pinned: false,
+        archived: false,
+        activePageId: null,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      },
+    ]);
+    await testDb.documentBlocks.put({
+      id: createId(),
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileId: 'doc-a',
+      order: 0,
+      tiptapJson: {},
+      markdownCache: 'Depends on [Auth Spec](#file/doc-b) for token refresh.',
+      plainTextIndex: 'Depends on Auth Spec for token refresh.',
+      diagramRefs: [],
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const backlinks = await findBacklinksForFile('doc-b', testDb);
+    expect(backlinks).toHaveLength(1);
+    expect(backlinks[0]?.sourceFileId).toBe('doc-a');
+    expect(backlinks[0]?.sourceTitle).toBe('API Overview');
+    await testDb.delete();
+
+    // Single-page mode isolates only the active sheet
+    const pages = [
+      {
+        id: 'p1',
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        fileId: 'f1',
+        order: 0,
+        title: 'Page 1',
+        bookmarked: false,
+        kind: 'fixed' as const,
+        sizePreset: 'A4' as const,
+        width: 794,
+        height: 1123,
+        orientation: 'portrait' as const,
+        template: 'dark' as const,
+        backgroundColor: '#1b1c1e',
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: 'p2',
+        schemaVersion: CURRENT_SCHEMA_VERSION,
+        fileId: 'f1',
+        order: 1,
+        title: 'Page 2',
+        bookmarked: false,
+        kind: 'fixed' as const,
+        sizePreset: 'A4' as const,
+        width: 794,
+        height: 1123,
+        orientation: 'portrait' as const,
+        template: 'dark' as const,
+        backgroundColor: '#1b1c1e',
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+    const singleLayout = computeContinuousPageLayout(pages, 'p2', 48, 'single')!;
+    expect(singleLayout.sheets).toHaveLength(1);
+    expect(singleLayout.sheets[0]?.pageId).toBe('p2');
+    expect(singleLayout.sheets[0]?.x).toBe(0);
+    expect(singleLayout.sheets[0]?.y).toBe(0);
+
+    // Custom style presets & normalized reusable components
+    const stylePreset = createCustomStylePreset('Amber Card', {
+      strokeColor: '#f59e0b',
+      fillColor: '#1f2937',
+      strokeWidth: 2,
+      cornerRadius: 12,
+    });
+    expect(stylePreset.name).toBe('Amber Card');
+
+    const shape: ShapeElement = {
+      id: 's1',
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      fileId: 'f1',
+      pageId: 'p1',
+      parentId: null,
+      type: 'shape',
+      shapeKind: 'rounded-rect',
+      label: 'Gateway',
+      ports: [],
+      zIndex: 1,
+      locked: false,
+      visible: true,
+      transform: { x: 250, y: 180, width: 140, height: 80, rotation: 0, scaleX: 1, scaleY: 1 },
+      style: { strokeColor: '#3b82f6', fillColor: 'transparent', strokeWidth: 2, opacity: 1 },
+      createdAt: now,
+      updatedAt: now,
+    };
+    const comp = createSavedComponent('API Card', [shape]);
+    expect(comp.elementCount).toBe(1);
+    expect(comp.elements[0]?.transform.x).toBe(0);
+    expect(comp.elements[0]?.transform.y).toBe(0);
   });
 });

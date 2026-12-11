@@ -8,21 +8,43 @@ import {
   AlignStartVertical,
   ArrowDownToLine,
   ArrowUpToLine,
+  BookmarkPlus,
+  Boxes,
   GitFork,
   Group,
   Layers,
   Magnet,
   Map as MapIcon,
+  Plus,
   Search,
   Ungroup,
+  X,
 } from 'lucide-react';
 import type { ConnectorRouting, FrameElement } from '@/core/model';
 import { DEFAULT_STYLE_PRESETS } from './engineeringIcons';
+import {
+  createCustomStylePreset,
+  createSavedComponent,
+  loadCustomStylePresets,
+  loadSavedComponents,
+  persistCustomStylePresets,
+  persistSavedComponents,
+  type CustomStylePreset,
+  type SavedComponent,
+} from './customLibrary';
 import { useCanvasStore } from './canvasStore';
 
 export function RightInspector() {
   const [tab, setTab] = useState<'properties' | 'layers'>('properties');
   const [searchQuery, setSearchQuery] = useState('');
+  const [customPresets, setCustomPresets] = useState<CustomStylePreset[]>(() =>
+    loadCustomStylePresets(),
+  );
+  const [savedComponents, setSavedComponents] = useState<SavedComponent[]>(() =>
+    loadSavedComponents(),
+  );
+  const [savingStyleName, setSavingStyleName] = useState<string | null>(null);
+  const [savingCompName, setSavingCompName] = useState<string | null>(null);
 
   const elements = useCanvasStore((s) => s.elements);
   const activePageId = useCanvasStore((s) => s.activePageId);
@@ -34,6 +56,7 @@ export function RightInspector() {
   const setSnapToGrid = useCanvasStore((s) => s.setSnapToGrid);
   const setShowMinimap = useCanvasStore((s) => s.setShowMinimap);
   const updateSelectedProperties = useCanvasStore((s) => s.updateSelectedProperties);
+  const insertReusableComponent = useCanvasStore((s) => s.insertReusableComponent);
   const groupSelected = useCanvasStore((s) => s.groupSelected);
   const ungroupSelected = useCanvasStore((s) => s.ungroupSelected);
   const reorderSelectedZ = useCanvasStore((s) => s.reorderSelectedZ);
@@ -251,10 +274,117 @@ export function RightInspector() {
                 </label>
               )}
 
-              {/* Saved Style Presets */}
-              <div className="space-y-1">
-                <span className="text-[11px] text-[var(--text-muted)]">Style Presets</span>
+              {/* Saved Style Presets (Built-in + User Custom) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] text-[var(--text-muted)]">Style Presets</span>
+                  <button
+                    type="button"
+                    data-testid="save-style-preset-btn"
+                    onClick={() => setSavingStyleName('My Style')}
+                    title="Save current element style as a reusable preset"
+                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
+                  >
+                    <BookmarkPlus className="h-3 w-3" />
+                    Save Style
+                  </button>
+                </div>
+                {savingStyleName !== null && (
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      autoFocus
+                      aria-label="Custom style preset name"
+                      value={savingStyleName}
+                      onChange={(e) => setSavingStyleName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && primary) {
+                          const created = createCustomStylePreset(savingStyleName, {
+                            strokeColor: primary.style.strokeColor,
+                            fillColor: primary.style.fillColor,
+                            strokeWidth: primary.style.strokeWidth,
+                            dash: primary.style.dash,
+                            cornerRadius: primary.style.cornerRadius,
+                            shadowBlur: primary.style.shadowBlur,
+                          });
+                          const next = [created, ...customPresets];
+                          setCustomPresets(next);
+                          persistCustomStylePresets(next);
+                          setSavingStyleName(null);
+                        } else if (e.key === 'Escape') {
+                          setSavingStyleName(null);
+                        }
+                      }}
+                      className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-app)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!primary) return;
+                        const created = createCustomStylePreset(savingStyleName, {
+                          strokeColor: primary.style.strokeColor,
+                          fillColor: primary.style.fillColor,
+                          strokeWidth: primary.style.strokeWidth,
+                          dash: primary.style.dash,
+                          cornerRadius: primary.style.cornerRadius,
+                          shadowBlur: primary.style.shadowBlur,
+                        });
+                        const next = [created, ...customPresets];
+                        setCustomPresets(next);
+                        persistCustomStylePresets(next);
+                        setSavingStyleName(null);
+                      }}
+                      className="rounded bg-[var(--accent-primary)] px-2 py-0.5 text-[10px] font-medium text-white"
+                    >
+                      Save
+                    </button>
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-1">
+                  {customPresets.map((preset) => (
+                    <div
+                      key={preset.id}
+                      className="group flex items-center gap-1 rounded border border-[var(--accent-primary)]/40 bg-[var(--accent-soft)]/30 pr-1"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSelectedProperties({
+                            style: {
+                              strokeColor: preset.strokeColor,
+                              fillColor: preset.fillColor,
+                              strokeWidth: preset.strokeWidth,
+                              dash: preset.dash,
+                              cornerRadius: preset.cornerRadius,
+                              shadowBlur: preset.shadowBlur,
+                            },
+                          })
+                        }
+                        className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-[11px] text-[var(--text-primary)]"
+                      >
+                        <span
+                          className="h-3 w-3 shrink-0 rounded-sm border"
+                          style={{
+                            borderColor: preset.strokeColor,
+                            backgroundColor: preset.fillColor,
+                          }}
+                        />
+                        <span className="truncate">{preset.name}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete preset ${preset.name}`}
+                        onClick={() => {
+                          const next = customPresets.filter((p) => p.id !== preset.id);
+                          setCustomPresets(next);
+                          persistCustomStylePresets(next);
+                        }}
+                        className="rounded p-0.5 text-[var(--text-muted)] opacity-0 hover:text-red-400 group-hover:opacity-100"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    </div>
+                  ))}
                   {DEFAULT_STYLE_PRESETS.map((preset) => (
                     <button
                       key={preset.id}
@@ -404,6 +534,109 @@ export function RightInspector() {
               Select a shape, connector, frame, or stroke to edit properties, alignment, and grouping.
             </p>
           )}
+
+          {/* User-Saved Reusable Components */}
+          <section className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                <Boxes className="h-3.5 w-3.5 text-[var(--ink-amber)]" />
+                My Components ({savedComponents.length})
+              </div>
+              {selected.length > 0 && (
+                <button
+                  type="button"
+                  data-testid="save-component-btn"
+                  onClick={() =>
+                    setSavingCompName(
+                      primary && primary.type === 'shape' && primary.label
+                        ? primary.label
+                        : `Component ${savedComponents.length + 1}`,
+                    )
+                  }
+                  className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--accent-primary)] hover:bg-[var(--accent-soft)]"
+                >
+                  <Plus className="h-3 w-3" />
+                  Save Selection
+                </button>
+              )}
+            </div>
+
+            {savingCompName !== null && selected.length > 0 && (
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  autoFocus
+                  aria-label="Reusable component name"
+                  value={savingCompName}
+                  onChange={(e) => setSavingCompName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      const created = createSavedComponent(savingCompName, selected);
+                      const next = [created, ...savedComponents];
+                      setSavedComponents(next);
+                      persistSavedComponents(next);
+                      setSavingCompName(null);
+                    } else if (e.key === 'Escape') {
+                      setSavingCompName(null);
+                    }
+                  }}
+                  className="min-w-0 flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-app)] px-1.5 py-0.5 text-[11px] text-[var(--text-primary)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const created = createSavedComponent(savingCompName, selected);
+                    const next = [created, ...savedComponents];
+                    setSavedComponents(next);
+                    persistSavedComponents(next);
+                    setSavingCompName(null);
+                  }}
+                  className="rounded bg-[var(--accent-primary)] px-2 py-0.5 text-[10px] font-medium text-white"
+                >
+                  Save
+                </button>
+              </div>
+            )}
+
+            {savedComponents.length === 0 ? (
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Select any shape or group and click <strong>+ Save Selection</strong> to reuse it on
+                any page in one click.
+              </p>
+            ) : (
+              <div className="space-y-1">
+                {savedComponents.map((comp) => (
+                  <div
+                    key={comp.id}
+                    className="group flex items-center justify-between gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-app)]/70 pr-1 hover:border-[var(--accent-primary)]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => insertReusableComponent(comp.elements, comp.name)}
+                      className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1.5 text-left text-[11px] text-[var(--text-primary)]"
+                    >
+                      <span className="truncate font-medium">{comp.name}</span>
+                      <span className="shrink-0 text-[10px] text-[var(--text-muted)]">
+                        {comp.elementCount} {comp.elementCount === 1 ? 'obj' : 'objs'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete component ${comp.name}`}
+                      onClick={() => {
+                        const next = savedComponents.filter((c) => c.id !== comp.id);
+                        setSavedComponents(next);
+                        persistSavedComponents(next);
+                      }}
+                      className="rounded p-1 text-[var(--text-muted)] opacity-0 hover:text-red-400 group-hover:opacity-100"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </div>
       ) : (
         /* Accessible Textual Outline, Frame Navigator & Object Search */

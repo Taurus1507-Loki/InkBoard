@@ -3,6 +3,16 @@
 All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), aligned with the versioned roadmap in [`ROADMAP.md`](ROADMAP.md).
 
+## [0.5.2] — Local-First Feature Completion & UX Polish (2026-12-11)
+
+### Added
+- **Live Mini Page Thumbnails & Continuous/Single View Toggle** (`src/features/notebooks/PageThumbnailPreview.tsx`, `PageSidebar.tsx`, `src/core/geometry/pageLayout.ts`): Real debounced `<canvas>` miniature previews of handwriting, shapes, text, templates, and PDF pages in the left sidebar; continuous multi-page main canvas layout (vertical in Portrait mode, horizontal in Landscape mode) with a **Continuous / Single Page** toggle and custom page `Width × Height` + Slide/Wide/Square/Infinite presets.
+- **Quick `/` Slash Command Menu in Technical Docs** (`src/features/documents/DocumentWorkspace.tsx`): Typing `/` anywhere in a Markdown document opens a keyboard-navigable menu (`↑`/`↓`/`Enter`/`Esc`) to insert Headings 1–3, Lists, Checklists, Tables, Code Blocks, Blockquotes, Dividers, Mermaid Diagrams, or Internal Note Links.
+- **Cross-File Internal Note Links & Backlinks** (`src/storage/local/documentRepository.ts`, `DocumentWorkspace.tsx`, `EditorWorkspace.tsx`): Insert clickable `#file/<id>` and `#page/<id>` links across notebooks/docs with one-click navigation and a live **Backlinks** panel showing every note linking to the current document.
+- **User-Saved Style Presets & Reusable Components** (`src/features/canvas/customLibrary.ts`, `RightInspector.tsx`, `canvasStore.ts`): Save any element's border/fill/dash/radius/shadow as a custom style preset and save any selected shape/group as a normalized reusable component to stamp onto any page in one click.
+- **Dedicated ELK Background Web Worker** (`src/workers/elk.worker.ts`, `src/workers/elkLayout.ts`): Offloads deterministic ELK auto-layout onto a module Web Worker in browsers (zero UI stutter) with stale-request cancellation and graceful in-process fallback for non-Worker test environments.
+- **Rich Canvas UX & Export Parity**: Single-line Word-style text formatting bar with bundled offline SIL OFL webfonts (`Excalifont` default + `Virgil` + 14 fonts), free-flow borderless text editing, adaptive Black/White contrast, right-click Radial Tool Meter (with Shapes & Colors sub-arcs + Pan + auto-select Delete/Undo), figure & line/arrow rotation handles, direct sticky-note inline editing with pastel paper colors, dark dotted/lined/grid templates, persistent per-tool settings, pan-only desk margin outside fixed pages, 2× high-DPI pixel-identical PNG/PDF exports, and deterministic typed-PDF click-to-edit overlays.
+
 ## [0.5.1] — UX Polish from Live Testing (2026-12-10)
 
 ### Fixed & Improved

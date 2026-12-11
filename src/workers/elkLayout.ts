@@ -12,9 +12,16 @@ export interface ElkLayoutResult {
 type ElkInstance = { layout: (graph: ElkNode) => Promise<ElkNode> };
 
 let elkInstancePromise: Promise<ElkInstance> | null = null;
+let elkWorker: Worker | null = null;
+let workerFailed = false;
 let latestRequestSeq = 0;
 
-async function getElkInstance(): Promise<ElkInstance> {
+const pendingWorkerResolvers = new Map<
+  number,
+  { resolve: (node: ElkNode) => void; reject: (err: Error) => void }
+>();
+
+async function getElkFallbackInstance(): Promise<ElkInstance> {
   if (!elkInstancePromise) {
     elkInstancePromise = import('elkjs/lib/elk.bundled.js').then((mod) => {
       const ELKClass = mod.default;
@@ -24,9 +31,60 @@ async function getElkInstance(): Promise<ElkInstance> {
   return elkInstancePromise;
 }
 
+function getOrCreateElkWorker(): Worker | null {
+  if (workerFailed || typeof Worker === 'undefined') return null;
+  if (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent)) return null;
+  if (elkWorker) return elkWorker;
+  try {
+    const w = new Worker(new URL('./elk.worker.ts', import.meta.url), { type: 'module' });
+    w.onmessage = (event: MessageEvent<{ reqId: number; laidOut?: ElkNode; error?: string }>) => {
+      const { reqId, laidOut, error } = event.data;
+      const pending = pendingWorkerResolvers.get(reqId);
+      if (!pending) return;
+      pendingWorkerResolvers.delete(reqId);
+      if (error || !laidOut) {
+        pending.reject(new Error(error || 'ELK worker returned empty result'));
+      } else {
+        pending.resolve(laidOut);
+      }
+    };
+    w.onerror = () => {
+      workerFailed = true;
+      for (const [, p] of pendingWorkerResolvers) {
+        p.reject(new Error('ELK worker unavailable'));
+      }
+      pendingWorkerResolvers.clear();
+      w.terminate();
+      elkWorker = null;
+    };
+    elkWorker = w;
+    return w;
+  } catch {
+    workerFailed = true;
+    return null;
+  }
+}
+
+async function runElkGraphLayout(reqId: number, graph: ElkNode): Promise<ElkNode> {
+  const worker = getOrCreateElkWorker();
+  if (worker) {
+    try {
+      return await new Promise<ElkNode>((resolve, reject) => {
+        pendingWorkerResolvers.set(reqId, { resolve, reject });
+        worker.postMessage({ reqId, graph });
+      });
+    } catch {
+      // Fall back cleanly to in-process ELK if Worker fails in restricted environments
+    }
+  }
+  const elk = await getElkFallbackInstance();
+  return elk.layout(graph);
+}
+
 /**
  * Computes a deterministic ELK layered layout for shape nodes and their connectors.
- * Lazy-loads ELK on demand and supersedes stale concurrent requests.
+ * Offloads layout calculation to a dedicated Web Worker in browsers (zero UI stutter),
+ * supersedes stale concurrent requests, and falls back cleanly in non-Worker environments.
  */
 export async function computeDeterministicElkLayout(
   elements: CanvasElement[],
@@ -75,8 +133,7 @@ export async function computeDeterministicElkLayout(
     })),
   };
 
-  const elk = await getElkInstance();
-  const laidOut = await elk.layout(graph);
+  const laidOut = await runElkGraphLayout(reqId, graph);
   if (reqId !== latestRequestSeq) {
     return null;
   }

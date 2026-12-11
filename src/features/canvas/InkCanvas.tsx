@@ -1008,6 +1008,7 @@ export function InkCanvas() {
   const theme = useThemeStore((s) => s.theme);
   const pages = useCanvasStore((s) => s.pages);
   const activePageId = useCanvasStore((s) => s.activePageId);
+  const pageLayoutMode = useCanvasStore((s) => s.pageLayoutMode);
   const elements = useCanvasStore((s) => s.elements);
   const selectedIds = useCanvasStore((s) => s.selectedIds);
   const activeTool = useCanvasStore((s) => s.activeTool);
@@ -1063,8 +1064,8 @@ export function InkCanvas() {
     [pages, activePageId],
   );
   const continuousLayout = useMemo(
-    () => computeContinuousPageLayout(pages, activePageId),
-    [pages, activePageId],
+    () => computeContinuousPageLayout(pages, activePageId, undefined, pageLayoutMode),
+    [pages, activePageId, pageLayoutMode],
   );
   const activeSheetOffset = useMemo<Point2D>(
     () =>
@@ -2577,7 +2578,12 @@ export function InkCanvas() {
       e.preventDefault();
       const state = useCanvasStore.getState();
       const cur = state.camera;
-      const layout = computeContinuousPageLayout(state.pages, state.activePageId);
+      const layout = computeContinuousPageLayout(
+        state.pages,
+        state.activePageId,
+        undefined,
+        state.pageLayoutMode,
+      );
 
       // On multi-page fixed notebooks, plain wheel glides smoothly page-by-page along the active orientation axis;
       // Ctrl+Wheel (or trackpad pinch) always zooms around cursor!

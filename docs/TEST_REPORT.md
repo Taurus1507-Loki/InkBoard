@@ -115,3 +115,22 @@
   - Physical active stylus pressure/tilt/palm rejection and tablet benchmark measurements require physical touch/stylus hardware testing (not provable via Playwright desktop mouse/synthetic pointer simulation).
   - Host Chrome remote debugging (`DevToolsActivePort`) was unavailable, so browser visual QA was conducted via real Playwright Chromium runs and direct visual screenshot inspection (`docs/screenshots/v01-*.png` through `v05-*.png`).
 - **Verdict**: **PASS** — Local-first offline PWA release (`v0.5.0`) is complete and verified. **Pausing cleanly before V1.0 Cloud Release** because V1.0 requires external cloud provider credentials (e.g., Supabase project URL & anon key) and explicit approval for cloud/hosted services per user instructions.
+
+---
+
+## V0.5.2 — Local-First Feature Completion & UX Polish Gate (Executed 2026-12-11)
+
+### Commands Executed & Real Outcomes
+| Gate Command | Result | Details |
+|---|---|---|
+| `npm run lint` | **PASS** | 0 ESLint errors, 0 warnings |
+| `npm run typecheck` | **PASS** | `tsc --noEmit` strict mode clean |
+| `npm test` | **PASS** | **9 test files / 40 tests passed** (includes continuous multi-page layout, single-page mode, typed-PDF text line grouping, cross-file backlinks, custom style presets, normalized reusable components, radial menu math, Word text formatting, backup/restore, ELK layout) |
+| `npm run build` | **PASS** | Clean Vite production build + dedicated `elk.worker.js` + `pdf.worker.min.mjs` + Workbox PWA precache (**78 entries**, `11332.41 KiB`, including bundled `Excalifont` & `Virgil` `.woff2` webfonts) |
+| `npm run test:e2e` (Chromium) | **PASS** | **8/8 E2E specs passed** (`phase0-smoke`, `v01-drawing-mvp`, `v02-notebook-pdf`, `v03-engineering-canvas` with ELK Web Worker, `v04-code-diagrams-docs`, `v05-offline-benchmark` backup/restore + 100% offline PWA boot + 2,000-shape/10,000-stroke stress test) |
+
+### Measured Stress Benchmark (V0.5.2, Windows 11 Chromium)
+- **Scene**: `2,000` vector shapes + `10,000` ink stroke points (`50 × 200` pts)
+- **Load Time**: `1,463 ms`
+- **Pan/Zoom Frame Time**: `avgFrameMs = 45.27 ms`, `maxFrameMs = 183.3 ms`
+- **Verdict**: **PASS** — Full local-first InkBoard Studio (`v0.5.2`) verified and ready for daily personal offline/PWA use.

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { PageOrientation, PageSizePreset, PaperTemplate } from '@/core/model';
 import { useCanvasStore } from '@/features/canvas/canvasStore';
+import { PageThumbnailPreview } from './PageThumbnailPreview';
 
 export function PageSidebar() {
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
@@ -18,8 +19,10 @@ export function PageSidebar() {
   const pages = useCanvasStore((s) => s.pages);
   const activePageId = useCanvasStore((s) => s.activePageId);
   const elements = useCanvasStore((s) => s.elements);
+  const pageLayoutMode = useCanvasStore((s) => s.pageLayoutMode);
 
   const setActivePage = useCanvasStore((s) => s.setActivePage);
+  const setPageLayoutMode = useCanvasStore((s) => s.setPageLayoutMode);
   const addPage = useCanvasStore((s) => s.addPage);
   const duplicatePage = useCanvasStore((s) => s.duplicatePage);
   const deletePage = useCanvasStore((s) => s.deletePage);
@@ -110,7 +113,8 @@ export function PageSidebar() {
       <div className="flex-1 space-y-2 overflow-y-auto p-2.5">
         {displayedPages.map((page) => {
           const index = pages.findIndex((p) => p.id === page.id);
-          const count = elements.filter((e) => e.pageId === page.id).length;
+          const pageEls = elements.filter((e) => e.pageId === page.id);
+          const count = pageEls.length;
           const isActive = page.id === activePageId;
           return (
             <div
@@ -178,27 +182,11 @@ export function PageSidebar() {
                 </div>
               </div>
 
-              <div
-                className="flex h-16 items-center justify-between rounded border border-[var(--border-subtle)] px-2 text-[10px]"
-                style={{ backgroundColor: page.backgroundColor }}
-              >
-                <span
-                  className={
-                    page.backgroundColor === '#1b1c1e' ? 'text-white/60' : 'text-slate-600'
-                  }
-                >
-                  {page.pdfAssetId ? `PDF #${(page.pdfPageIndex ?? 0) + 1}` : page.template}
-                </span>
-                <span
-                  className={`rounded px-1.5 py-0.5 ${
-                    page.backgroundColor === '#1b1c1e'
-                      ? 'bg-white/10 text-white/80'
-                      : 'bg-slate-900/10 text-slate-700'
-                  }`}
-                >
-                  {count} items
-                </span>
-              </div>
+              <PageThumbnailPreview
+                page={page}
+                pageElements={pageEls}
+                itemCount={count}
+              />
             </div>
           );
         })}
@@ -264,13 +252,49 @@ export function PageSidebar() {
             </select>
           </div>
           {activePage.kind === 'fixed' && (
-            <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-              <span>Canvas page flow</span>
-              <span className="font-medium text-[var(--text-secondary)]">
-                {activePage.orientation === 'landscape'
-                  ? 'Horizontal (left → right)'
-                  : 'Vertical (top → bottom)'}
-              </span>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
+                <span>Canvas View</span>
+                <span className="font-medium text-[var(--text-secondary)]">
+                  {pageLayoutMode === 'single'
+                    ? 'Single Page'
+                    : activePage.orientation === 'landscape'
+                      ? 'Horizontal (left → right)'
+                      : 'Vertical (top → bottom)'}
+                </span>
+              </div>
+              <div
+                role="group"
+                aria-label="Page display mode"
+                className="grid grid-cols-2 gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)] p-0.5"
+              >
+                <button
+                  type="button"
+                  data-testid="page-mode-continuous"
+                  aria-pressed={pageLayoutMode === 'continuous'}
+                  onClick={() => setPageLayoutMode('continuous')}
+                  className={`rounded px-2 py-1 text-[10px] font-medium transition-colors ${
+                    pageLayoutMode === 'continuous'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
+                  }`}
+                >
+                  Continuous
+                </button>
+                <button
+                  type="button"
+                  data-testid="page-mode-single"
+                  aria-pressed={pageLayoutMode === 'single'}
+                  onClick={() => setPageLayoutMode('single')}
+                  className={`rounded px-2 py-1 text-[10px] font-medium transition-colors ${
+                    pageLayoutMode === 'single'
+                      ? 'bg-[var(--accent-primary)] text-white'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)]'
+                  }`}
+                >
+                  Single Page
+                </button>
+              </div>
             </div>
           )}
 

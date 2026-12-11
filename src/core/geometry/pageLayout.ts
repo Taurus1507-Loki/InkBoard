@@ -3,6 +3,7 @@ import type { Page, Point2D } from '@/core/model';
 export const CONTINUOUS_PAGE_GAP = 48;
 
 export type PageFlowDirection = 'vertical' | 'horizontal';
+export type PageLayoutMode = 'continuous' | 'single';
 
 export interface PageSheetRect {
   page: Page;
@@ -16,6 +17,7 @@ export interface PageSheetRect {
 
 export interface ContinuousPageLayout {
   direction: PageFlowDirection;
+  mode: PageLayoutMode;
   gap: number;
   sheets: PageSheetRect[];
   byPageId: Map<string, PageSheetRect>;
@@ -25,22 +27,26 @@ export interface ContinuousPageLayout {
 }
 
 /**
- * Computes a continuous one-by-one layout for all fixed pages in a notebook:
- * - Portrait mode -> stacked vertically (top to bottom, horizontally centered)
- * - Landscape mode -> arranged horizontally (left to right, vertically centered)
+ * Computes a layout for fixed pages in a notebook:
+ * - Continuous mode + Portrait -> stacked vertically (top to bottom, horizontally centered)
+ * - Continuous mode + Landscape -> arranged horizontally (left to right, vertically centered)
+ * - Single mode -> isolates only the active fixed page
  * Returns null when the active page is an unbounded infinite canvas.
  */
 export function computeContinuousPageLayout(
   pages: Page[],
   activePageId: string | null,
   gap = CONTINUOUS_PAGE_GAP,
+  mode: PageLayoutMode = 'continuous',
 ): ContinuousPageLayout | null {
   if (pages.length === 0) return null;
   const activePage = pages.find((p) => p.id === activePageId) ?? pages[0] ?? null;
   if (!activePage || activePage.kind !== 'fixed') return null;
 
-  const fixedPages = pages.filter((p) => p.kind === 'fixed');
-  if (fixedPages.length === 0) return null;
+  const allFixedPages = pages.filter((p) => p.kind === 'fixed');
+  if (allFixedPages.length === 0) return null;
+
+  const fixedPages = mode === 'single' ? [activePage] : allFixedPages;
 
   const direction: PageFlowDirection =
     activePage.orientation === 'landscape' ? 'horizontal' : 'vertical';
@@ -53,10 +59,11 @@ export function computeContinuousPageLayout(
     let cursorY = 0;
     for (let i = 0; i < fixedPages.length; i++) {
       const p = fixedPages[i]!;
+      const realIdx = allFixedPages.findIndex((fp) => fp.id === p.id);
       const sheet: PageSheetRect = {
         page: p,
         pageId: p.id,
-        index: i,
+        index: realIdx >= 0 ? realIdx : i,
         x: Math.round((maxWidth - p.width) / 2),
         y: cursorY,
         width: p.width,
@@ -70,6 +77,7 @@ export function computeContinuousPageLayout(
     const activeSheet = byPageId.get(activePage.id) ?? sheets[0]!;
     return {
       direction,
+      mode,
       gap,
       sheets,
       byPageId,
@@ -84,10 +92,11 @@ export function computeContinuousPageLayout(
   let cursorX = 0;
   for (let i = 0; i < fixedPages.length; i++) {
     const p = fixedPages[i]!;
+    const realIdx = allFixedPages.findIndex((fp) => fp.id === p.id);
     const sheet: PageSheetRect = {
       page: p,
       pageId: p.id,
-      index: i,
+      index: realIdx >= 0 ? realIdx : i,
       x: cursorX,
       y: Math.round((maxHeight - p.height) / 2),
       width: p.width,
@@ -101,6 +110,7 @@ export function computeContinuousPageLayout(
   const activeSheet = byPageId.get(activePage.id) ?? sheets[0]!;
   return {
     direction,
+    mode,
     gap,
     sheets,
     byPageId,
