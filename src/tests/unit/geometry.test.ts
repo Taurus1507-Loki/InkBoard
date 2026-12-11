@@ -6,6 +6,8 @@ import {
   computeFigureSubIndex,
   computeRadialSliceIndex,
   getRadialColorSubs,
+  isPenSideButtonHeld,
+  isRadialTriggerPointerDown,
 } from '@/features/canvas/radialMenuConfig';
 import {
   INK_PRESETS,
@@ -328,6 +330,17 @@ describe('CommandHistory undo/redo transactions', () => {
     expect(rightTopOuter).not.toBeNull();
     expect(getRadialColorSubs(false)[rightTopOuter!]?.name).toBe('White');
     expect(getRadialColorSubs(true)[rightTopOuter!]?.name).toBe('Black');
+
+    // Mouse right-click AND Samsung S-Pen side/clear button (button 2/5 or buttons 2/32) open the Radial Tool Meter
+    expect(isRadialTriggerPointerDown({ pointerType: 'mouse', button: 2, buttons: 2 })).toBe(true);
+    expect(isRadialTriggerPointerDown({ pointerType: 'mouse', button: 0, buttons: 1 })).toBe(false);
+    expect(isRadialTriggerPointerDown({ pointerType: 'pen', button: 5, buttons: 32 })).toBe(true);
+    expect(isRadialTriggerPointerDown({ pointerType: 'pen', button: 2, buttons: 2 })).toBe(true);
+    expect(isRadialTriggerPointerDown({ pointerType: 'pen', button: 0, buttons: 33 })).toBe(true);
+    expect(isRadialTriggerPointerDown({ pointerType: 'pen', button: 0, buttons: 1 })).toBe(false);
+    expect(isRadialTriggerPointerDown({ pointerType: 'touch', button: 0, buttons: 1 })).toBe(false);
+    expect(isPenSideButtonHeld({ pointerType: 'pen', buttons: 32 })).toBe(true);
+    expect(isPenSideButtonHeld({ pointerType: 'pen', buttons: 0 })).toBe(false);
   });
 
   it('lays out fixed notebook pages continuously one-by-one: vertical in portrait mode, horizontal in landscape mode', () => {

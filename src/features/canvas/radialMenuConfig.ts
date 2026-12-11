@@ -128,3 +128,33 @@ export function computeFigureSubIndex(dx: number, dy: number): number | null {
 export function computeColorSubIndex(dx: number, dy: number): number | null {
   return computeSubArcIndex(dx, dy, COLOR_ARC_START_DEG, COLOR_ARC_END_DEG, 6);
 }
+
+/**
+ * True when an active stylus (e.g. Samsung S-Pen) has its side/barrel button held.
+ * Covers both W3C secondary barrel button (button 2 / bitmask 2) and
+ * eraser/clear side button (button 5 / bitmask 32) reported by Samsung Galaxy Tabs.
+ */
+export function isPenSideButtonHeld(e: {
+  pointerType: string;
+  button?: number;
+  buttons?: number;
+}): boolean {
+  if (e.pointerType !== 'pen') return false;
+  const btn = e.button ?? -1;
+  const mask = e.buttons ?? 0;
+  return btn === 2 || btn === 5 || (mask & 2) !== 0 || (mask & 32) !== 0;
+}
+
+/**
+ * True when a pointerdown event should open the Radial Tool Meter:
+ * - Mouse right-click (button 2)
+ * - Active stylus (Samsung S-Pen, Wacom, Surface pen) side button press
+ */
+export function isRadialTriggerPointerDown(e: {
+  pointerType: string;
+  button: number;
+  buttons?: number;
+}): boolean {
+  if (e.pointerType === 'mouse' && e.button === 2) return true;
+  return isPenSideButtonHeld(e);
+}
