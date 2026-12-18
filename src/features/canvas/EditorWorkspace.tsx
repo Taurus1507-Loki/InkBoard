@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlignCenter,
@@ -90,6 +90,8 @@ import { renderPdfPageToDataUrl } from '@/features/notebooks/pdfService';
 import { PageSidebar } from '@/features/notebooks/PageSidebar';
 import { CodeDiagramModal } from '@/features/diagrams/CodeDiagramModal';
 import { DocumentWorkspace } from '@/features/documents/DocumentWorkspace';
+
+const Stage3DWorkspace = lazy(() => import('@/features/stage3d/Stage3DWorkspace'));
 import { DiagramToolbarRail } from './DiagramToolbarRail';
 import { RightInspector } from './RightInspector';
 import { Minimap } from './Minimap';
@@ -922,7 +924,7 @@ export function EditorWorkspace() {
             </button>
           </div>
 
-          {/* View Mode Switcher: Canvas | Split | Doc */}
+          {/* View Mode Switcher: Canvas | Split | Doc | 3D Stage */}
           <div
             role="group"
             aria-label="View mode"
@@ -933,6 +935,7 @@ export function EditorWorkspace() {
                 { id: 'canvas', label: 'Canvas' },
                 { id: 'split', label: 'Split' },
                 { id: 'document', label: 'Doc' },
+                { id: 'stage3d', label: '3D Stage' },
               ] as const
             ).map((m) => (
               <button
@@ -1059,9 +1062,9 @@ export function EditorWorkspace() {
         </header>
       )}
 
-      {/* Body: Collapsible Page Sidebar (overlay drawer on mobile/portrait tablet) + Document/Split/Canvas */}
+      {/* Body: Collapsible Page Sidebar (overlay drawer on mobile/portrait tablet) + Document/Split/Canvas/3D Stage */}
       <div className="relative flex flex-1 overflow-hidden">
-        {!presentationMode && leftSidebarOpen && viewMode !== 'document' && (
+        {!presentationMode && leftSidebarOpen && viewMode !== 'document' && viewMode !== 'stage3d' && (
           <>
             <div
               aria-hidden="true"
@@ -1074,7 +1077,27 @@ export function EditorWorkspace() {
           </>
         )}
 
-        {viewMode !== 'canvas' && (
+        {viewMode === 'stage3d' && (
+          <Suspense
+            fallback={
+              <div className="flex flex-1 items-center justify-center bg-[var(--bg-app)] text-sm text-[var(--text-secondary)]">
+                Loading 3D Film Storyboard Stage...
+              </div>
+            }
+          >
+            <Stage3DWorkspace
+              fileId={resolvedFileId}
+              workspaceId={file?.workspaceId}
+              onCaptureShotToCanvas={async (shotFile) => {
+                await addImageFile(shotFile);
+                setViewMode('canvas');
+                showToast('Captured 3D shot onto your canvas page — sketch over it with your pen!');
+              }}
+            />
+          </Suspense>
+        )}
+
+        {(viewMode === 'document' || viewMode === 'split') && (
           <div
             style={{ width: viewMode === 'split' ? `${splitRatio * 100}%` : '100%' }}
             className="h-full shrink-0 overflow-hidden border-r border-[var(--border-subtle)]"
@@ -1125,7 +1148,7 @@ export function EditorWorkspace() {
         )}
 
         <div
-          className={`relative flex-1 overflow-hidden ${viewMode === 'document' ? 'hidden' : ''}`}
+          className={`relative flex-1 overflow-hidden ${viewMode === 'document' || viewMode === 'stage3d' ? 'hidden' : ''}`}
         >
           {loading ? (
             <div className="flex h-full items-center justify-center text-sm text-[var(--text-secondary)]">
@@ -2188,7 +2211,7 @@ export function EditorWorkspace() {
         </div>
 
         {/* Right Properties, Layers & Auto-Layout Inspector (overlay drawer on mobile/portrait tablet) */}
-        {!presentationMode && viewMode !== 'document' && rightInspectorOpen && (
+        {!presentationMode && viewMode !== 'document' && viewMode !== 'stage3d' && rightInspectorOpen && (
           <>
             <div
               aria-hidden="true"
@@ -2255,7 +2278,7 @@ export function EditorWorkspace() {
             </span>
             <span data-testid="element-count">{pageElements.length} strokes</span>
             <span className="rounded bg-[var(--bg-surface-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-              v0.5.3
+              v0.6.0
             </span>
             {pages.length > 1 && (
               <div className="flex items-center gap-1">

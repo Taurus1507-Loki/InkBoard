@@ -2,7 +2,7 @@ export const CURRENT_SCHEMA_VERSION = 1 as const;
 
 export type ThemeMode = 'dark' | 'light';
 export type DocumentMode = 'notebook' | 'whiteboard' | 'document' | 'hybrid';
-export type ViewMode = 'canvas' | 'document' | 'split';
+export type ViewMode = 'canvas' | 'document' | 'split' | 'stage3d';
 export type PaperTemplate =
   | 'blank'
   | 'ruled'

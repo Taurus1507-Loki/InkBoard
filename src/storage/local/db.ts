@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable } from 'dexie';
+import Dexie, { type EntityTable, type Table } from 'dexie';
 import type {
   AppSettings,
   AssetRecord,
@@ -9,8 +9,17 @@ import type {
   Folder,
   Page,
   RevisionRecord,
+  Scene3DRecord,
   Workspace,
 } from '@/core/model';
+
+export interface Scene3DSettingsRow {
+  key: string;
+  value: Scene3DRecord;
+  updatedAt: number;
+}
+
+export type SettingsTableRow = AppSettings | Scene3DSettingsRow;
 
 export interface PendingOperation {
   seq?: number;
@@ -30,7 +39,7 @@ export class InkBoardDatabase extends Dexie {
   assets!: EntityTable<AssetRecord, 'id'>;
   revisions!: EntityTable<RevisionRecord, 'id'>;
   cameraStates!: EntityTable<CameraState, 'fileId'>;
-  settings!: EntityTable<AppSettings, 'key'>;
+  settings!: Table<SettingsTableRow, string>;
   pendingOps!: EntityTable<PendingOperation, 'seq'>;
 
   constructor(name = 'InkBoardStudioDB') {

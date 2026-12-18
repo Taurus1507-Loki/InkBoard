@@ -1,11 +1,14 @@
 import JSZip from 'jszip';
 import {
   CURRENT_SCHEMA_VERSION,
+  scene3DRecordSchema,
   type AssetRecord,
+  type Scene3DRecord,
 } from '@/core/model';
 import { parseNativeBackup, serializeNativeBackup } from '@/core/serialization';
 import { db, type InkBoardDatabase } from './db';
 import { ALLOWED_ASSET_MIME_TYPES, readBlobAsArrayBuffer } from './assetRepository';
+import { listAllScenes3D, scene3DSettingKey } from './scene3dRepository';
 
 const MAX_BACKUP_ZIP_BYTES = 100 * 1024 * 1024; // 100 MB compressed cap
 const MAX_BACKUP_ENTRIES = 500;
@@ -94,6 +97,14 @@ export async function exportFullWorkspaceBackupZip(
     JSON.stringify({ schemaVersion: CURRENT_SCHEMA_VERSION, assets: assetEntries }, null, 2),
   );
 
+  const scenes3d = await listAllScenes3D(database);
+  if (scenes3d.length > 0) {
+    zip.file(
+      'scenes3d.json',
+      JSON.stringify({ schemaVersion: CURRENT_SCHEMA_VERSION, scenes: scenes3d }, null, 2),
+    );
+  }
+
   return zip.generateAsync({ type: 'blob' });
 }
 
@@ -174,6 +185,20 @@ export async function restoreFullWorkspaceBackupZip(
     }
   }
 
+  const restoredScenes3D: Scene3DRecord[] = [];
+  const scenesEntry = zip.file('scenes3d.json');
+  if (scenesEntry) {
+    try {
+      const rawScenes = JSON.parse(await scenesEntry.async('string')) as { scenes?: unknown[] };
+      for (const item of rawScenes.scenes ?? []) {
+        const valid = scene3DRecordSchema.safeParse(item);
+        if (valid.success) restoredScenes3D.push(valid.data);
+      }
+    } catch {
+      // Ignore malformed optional 3D scenes payload without breaking core restore
+    }
+  }
+
   await database.transaction(
     'rw',
     [
@@ -184,6 +209,7 @@ export async function restoreFullWorkspaceBackupZip(
       database.elements,
       database.documentBlocks,
       database.assets,
+      database.settings,
     ],
     async () => {
       if (parsed.workspaces.length) await database.workspaces.bulkPut(parsed.workspaces);
@@ -193,6 +219,15 @@ export async function restoreFullWorkspaceBackupZip(
       if (parsed.elements.length) await database.elements.bulkPut(parsed.elements);
       if (parsed.documentBlocks.length) await database.documentBlocks.bulkPut(parsed.documentBlocks);
       if (restoredAssets.length) await database.assets.bulkPut(restoredAssets);
+      if (restoredScenes3D.length) {
+        await database.settings.bulkPut(
+          restoredScenes3D.map((s) => ({
+            key: scene3DSettingKey(s.fileId),
+            value: s,
+            updatedAt: s.updatedAt,
+          })),
+        );
+      }
     },
   );
 
@@ -215,10 +250,11 @@ export async function garbageCollectUnreferencedAssets(
   now = Date.now(),
   database: InkBoardDatabase = db,
 ): Promise<{ softDeleted: number; purged: number }> {
-  const [pages, elements, assets] = await Promise.all([
+  const [pages, elements, assets, scenes3d] = await Promise.all([
     database.pages.toArray(),
     database.elements.toArray(),
     database.assets.toArray(),
+    listAllScenes3D(database),
   ]);
 
   const referencedIds = new Set<string>();
@@ -227,6 +263,11 @@ export async function garbageCollectUnreferencedAssets(
   }
   for (const el of elements) {
     if (el.type === 'image') referencedIds.add(el.assetId);
+  }
+  for (const scene of scenes3d) {
+    for (const obj of scene.objects) {
+      if (obj.kind === 'glb') referencedIds.add(obj.assetId);
+    }
   }
 
   let softDeleted = 0;

@@ -378,3 +378,7 @@ sequenceDiagram
 ### ADR-007: Pure-JS / WASM Build Toolchain for Windows Application Control
 - **Decision**: Use official `@rollup/wasm-node` (via `package.json` `overrides`) and Tailwind CSS v3.4 (`tailwindcss` + `postcss` + `autoprefixer`) instead of native unsigned `.node` addons (`@rollup/rollup-win32-x64-msvc`, `@tailwindcss/oxide-win32-x64-msvc`).
 - **Rationale**: Windows 11 Smart App Control / Application Control policies block unsigned native `.node` DLLs in `node_modules`. Using official WASM Rollup and pure-JS Tailwind v3 eliminates native DLL load errors while keeping identical Vite/Vitest/Tailwind functionality across Windows machines.
+
+### ADR-008: Lazy-Loaded Three.js WebGL Engine for 3D Film Storyboard Stage
+- **Decision**: Add `three` (and `@types/three`, MIT) behind a `React.lazy()` code-split boundary for the optional **3D Stage** film pre-visualization workspace (`src/features/stage3d/`), using its built-in `OrbitControls`, `TransformControls`, and `GLTFLoader`.
+- **Rationale**: Keeps the 2D Konva notebook/whiteboard completely untouched and fast (zero 3D code downloaded/parsed until the user opens **3D Stage**), works 100% offline on PC and tablets without AI or external services, and integrates cleanly with the 2D canvas via one-click framed shot capture and Dexie local asset storage (`.glb`/`.gltf`).

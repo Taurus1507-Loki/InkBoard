@@ -7,10 +7,13 @@ export const ALLOWED_ASSET_MIME_TYPES = new Set([
   'image/webp',
   'image/gif',
   'application/pdf',
+  'model/gltf-binary',
+  'model/gltf+json',
 ]);
 
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
 export const MAX_PDF_BYTES = 50 * 1024 * 1024; // 50 MB
+export const MAX_MODEL3D_BYTES = 25 * 1024 * 1024; // 25 MB
 
 export async function readBlobAsArrayBuffer(
   blob: Blob | Uint8Array | ArrayBuffer,
@@ -60,7 +63,12 @@ export async function storeAssetBlob(
   if (!ALLOWED_ASSET_MIME_TYPES.has(normalizedMime)) {
     throw new Error(`Unsupported file type: ${mimeType}`);
   }
-  const maxBytes = normalizedMime === 'application/pdf' ? MAX_PDF_BYTES : MAX_IMAGE_BYTES;
+  const maxBytes =
+    normalizedMime === 'application/pdf'
+      ? MAX_PDF_BYTES
+      : normalizedMime.startsWith('model/gltf')
+        ? MAX_MODEL3D_BYTES
+        : MAX_IMAGE_BYTES;
   if (blob.size > maxBytes) {
     throw new Error(
       `File exceeds maximum allowed size (${Math.round(maxBytes / (1024 * 1024))} MB).`,

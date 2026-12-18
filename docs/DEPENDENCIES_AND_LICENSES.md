@@ -57,6 +57,7 @@
 |---|---|---|
 | `vite-plugin-pwa` | Versioned Workbox service worker & offline PWA manifest | MIT |
 | `Excalifont` & `Virgil` (`public/fonts/*.woff2`) | Local offline-bundled hand-drawn notebook webfonts | SIL OFL 1.1 |
+| `three` (`@types/three`) | Lazy-loaded WebGL 3D Film Storyboard Stage (`OrbitControls`, `TransformControls`, `GLTFLoader`; ADR-008) | MIT |
 
 ### V1.0+ (Cloud & Advanced — Deferred Until Explicit User Approval)
 

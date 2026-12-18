@@ -134,3 +134,18 @@
 - **Load Time**: `1,463 ms`
 - **Pan/Zoom Frame Time**: `avgFrameMs = 45.27 ms`, `maxFrameMs = 183.3 ms`
 - **Verdict**: **PASS** — Full local-first InkBoard Studio (`v0.5.2`) verified and ready for daily personal offline/PWA use.
+
+---
+
+## V0.6.0 — Offline 3D Film Storyboard Stage Gate (Executed 2026-12-18)
+
+### Commands Executed & Real Outcomes
+| Gate Command | Result | Details |
+|---|---|---|
+| `npm run lint` | **PASS** | 0 ESLint errors, 0 warnings |
+| `npm run typecheck` | **PASS** | `tsc --noEmit` strict mode clean |
+| `npm test` | **PASS** | **10 test files / 44 tests passed** (`src/tests/unit/stage3d.test.ts` adds 4 tests covering 35mm focal-length/aspect math, articulated Men/Women builders & poses, all 21 props & 3 starter film scenes, and Dexie persistence + `.zip` backup/restore round-trip) |
+| `npm run build` | **PASS** | Clean Vite production build (`53.54s`); `Stage3DWorkspace-*.js` (`732.75 kB`, `184.63 kB` gzip) cleanly lazy-split from main 2D bundle; Workbox PWA precached **85 entries (`12,196.08 KiB`)** for 100% offline use |
+| `npx playwright test e2e/stage3d-storyboard.spec.ts e2e/phase0-smoke.spec.ts e2e/mobile-tablet-pwa.spec.ts --reporter=list` | **PASS** | **3/3 Chromium E2E specs passed**: `mobile-tablet-pwa.spec.ts` (`2.1s`), `phase0-smoke.spec.ts` (`1.2s`), `stage3d-storyboard.spec.ts` (`4.6s` — opens `3D Stage`, adds Woman + recolors dress, adds Man, captures shot cleanly onto the 2D canvas) |
+
+- **Verdict**: **PASS** — Offline 3D Film Storyboard Stage (`v0.6.0`, Phases 1–3) verified with zero AI dependencies and full offline PWA precaching.

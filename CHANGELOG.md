@@ -3,6 +3,29 @@
 All notable changes to this project will be documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), aligned with the versioned roadmap in [`ROADMAP.md`](ROADMAP.md).
 
+## [0.6.0] — Offline 3D Film Storyboard Stage (Phases 1, 2 & 3) (2026-12-18)
+
+### Added
+- **Dedicated Offline 3D Film Storyboard Workspace (`3D Stage`)** (`src/features/stage3d/Stage3DWorkspace.tsx`, `src/core/model/scene3d.ts`, `src/storage/local/scene3dRepository.ts`, ADR-008):
+  - Lazy-loaded Three.js WebGL stage (separate code-split chunk precached in Workbox for 100% offline PC & Samsung tablet PWA use; zero AI, zero cloud).
+  - Interactive Orbit / Pan / Pinch-Zoom camera controls, click-to-select raycasting, 3D `TransformControls` gizmo (`Move [W]`, `Rotate [E]`, `Scale [R]`), 50-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), and debounced Dexie IndexedDB autosave + `.zip` backup/restore (`scenes3d.json`) + `.glb` asset GC protection.
+- **Poseable 3D Men & Women + Live Wardrobe & Color Editor** (`src/features/stage3d/characterBuilder.ts`):
+  - Articulated 3D **Man** and **Woman** figures grounded at floor level with swappable outfits (`Casual`, `Dress` with A-line skirt, `Suit` with tie, `Jacket`), 4 hair styles (`Short`, `Long`, `Bun`, `Bald`), facial gaze cues, and instant live color pickers + quick swatches for skin, hair, top, bottom, dress, jacket, and shoes.
+  - 7 instant film blocking pose presets (`Idle`, `Walk`, `Sit`, `Run`, `Talk`, `Point`, `Action`) plus 11 fine-tune joint sliders (head, shoulders, elbows, torso, hips, knees) and height/scale controls.
+- **21 Film Props, Set Walls & Cinema Gear + Starter Sets** (`src/features/stage3d/propBuilder.ts`):
+  - 21 categorized recolorable 3D items across **Indoor** (Chair, Dining Table, Sofa, Desk, Bed, Doorway, Laptop, Coffee Cup, Briefcase), **Set Walls** (Wall, Window Wall, Floor Rug), **Outdoor** (Car, Street Lamp, Tree, Bench, Crate), and **Film Gear** (Cinema Camera on Tripod, Studio Key Light, Boom Mic, Clapperboard).
+  - 3 one-click starter film sets: *Café Dialogue*, *Night Street Confrontation*, and *Studio Set & Gear*.
+- **Cinema Viewfinder, Lighting Moods, `.GLB/.GLTF` Import & Capture Shot → 2D Canvas**:
+  - 35mm cinema lens focal length selector (`24mm`, `35mm`, `50mm`, `85mm`, `135mm`), aspect ratio letterbox masks (`16:9`, `2.39:1`, `4:3`, `9:16`), Rule of Thirds overlay, 5 camera angle presets (`Wide`, `Medium`, `Close-Up`, `Over-Shoulder`, `Top-Down`), and 4 lighting presets (`Day`, `Golden Hour`, `Night`, `Studio`) with live sun elevation/azimuth, intensity, and background color controls.
+  - Offline `.glb`/`.gltf` custom 3D model import stored in IndexedDB (`db.assets`, up to 25 MB, auto-normalized and grounded) with optional tinting.
+  - **`Capture Shot → Canvas`**: hides grid & gizmos, crops to the active cinema aspect ratio, and inserts a crisp PNG storyboard frame directly onto the active 2D InkBoard page for S-Pen sketching and callout annotations.
+
+## [0.5.3] — Mobile/Tablet Personal PWA, GitHub Pages Auto-Deploy & Samsung S-Pen Side Button (2026-12-11)
+
+### Added & Improved
+- **Mobile & Tablet Personal PWA** (`vite.config.ts`, `index.html`, `public/icons/*`, `.github/workflows/deploy-pages.yml`): PNG app icons, `100dvh` safe-area layout, responsive slide-over drawers on `< 768px`, one-tap Install App prompt, subpath-safe GitHub Pages HTTPS auto-deploy, and automatic service worker reload on new deployments (`src/main.tsx`).
+- **Samsung S-Pen Side Button → Radial Tool Meter** (`src/features/canvas/InkCanvas.tsx`, `radialMenuConfig.ts`): Mapped Android S-Pen side button (`button: 5`/`2`, `buttons & 32`/`2`), early `pointermove` promotion, hover-hold, `contextmenu` tap-to-pick fallback, and `lostpointercapture` guard.
+
 ## [0.5.2] — Local-First Feature Completion & UX Polish (2026-12-11)
 
 ### Added
