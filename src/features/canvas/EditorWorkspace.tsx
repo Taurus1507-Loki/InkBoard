@@ -1,10 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
   Bold,
+  Box,
   BoxSelect,
   Check,
   Code2,
@@ -199,8 +200,10 @@ const STICKY_NOTE_SWATCHES = [
 
 export function EditorWorkspace() {
   const { fileId } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const resolvedFileId = fileId || DEFAULT_SCRATCHPAD_FILE_ID;
+  const requestedViewParam = searchParams.get('view');
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
@@ -316,7 +319,16 @@ export function EditorWorkspace() {
   const showToast = useCanvasStore((s) => s.showToast);
 
   useEffect(() => {
-    void loadFile(resolvedFileId);
+    void loadFile(resolvedFileId).then(() => {
+      if (
+        requestedViewParam === 'stage3d' ||
+        requestedViewParam === 'canvas' ||
+        requestedViewParam === 'split' ||
+        requestedViewParam === 'document'
+      ) {
+        setViewMode(requestedViewParam);
+      }
+    });
 
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') void flushSave();
@@ -331,7 +343,7 @@ export function EditorWorkspace() {
       window.removeEventListener('pagehide', onPageHide);
       void flushSave();
     };
-  }, [resolvedFileId, loadFile, flushSave]);
+  }, [resolvedFileId, loadFile, flushSave, requestedViewParam, setViewMode]);
 
   const zoomCanvasAtCenter = useCallback(
     (nextZoom: number) => {
@@ -853,6 +865,40 @@ export function EditorWorkspace() {
             </button>
           </div>
 
+          {/* View Mode Switcher: placed prominently near the left so Canvas | Split | Doc | 3D Stage is ALWAYS visible on tablets/phones */}
+          <div
+            role="group"
+            aria-label="View mode"
+            className="flex shrink-0 items-center rounded-lg bg-black/25 p-0.5 text-[11px] font-medium"
+          >
+            {(
+              [
+                { id: 'canvas', label: 'Canvas' },
+                { id: 'split', label: 'Split' },
+                { id: 'document', label: 'Doc' },
+                { id: 'stage3d', label: '3D Stage' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                data-testid={`view-mode-${m.id}`}
+                aria-pressed={viewMode === m.id}
+                onClick={() => setViewMode(m.id)}
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-1 whitespace-nowrap ${
+                  viewMode === m.id
+                    ? 'bg-white text-[#1d4ed8] shadow-sm'
+                    : m.id === 'stage3d'
+                      ? 'bg-amber-400/20 text-amber-200 hover:bg-amber-400/30 hover:text-white'
+                      : 'text-white/85 hover:bg-white/10'
+                }`}
+              >
+                {m.id === 'stage3d' && <Box className="h-3 w-3 shrink-0" aria-hidden="true" />}
+                <span>{m.label}</span>
+              </button>
+            ))}
+          </div>
+
           {/* Center: Notebook & Ink Tools (Deduplicated from left Diagram Rail; zero overflow) */}
           <div
             role="toolbar"
@@ -922,37 +968,6 @@ export function EditorWorkspace() {
               <Code2 className="h-4 w-4 text-[var(--ink-lime)]" aria-hidden="true" />
               <span className="hidden lg:inline">Code</span>
             </button>
-          </div>
-
-          {/* View Mode Switcher: Canvas | Split | Doc | 3D Stage */}
-          <div
-            role="group"
-            aria-label="View mode"
-            className="flex shrink-0 items-center rounded-lg bg-black/20 p-0.5 text-[11px] font-medium"
-          >
-            {(
-              [
-                { id: 'canvas', label: 'Canvas' },
-                { id: 'split', label: 'Split' },
-                { id: 'document', label: 'Doc' },
-                { id: 'stage3d', label: '3D Stage' },
-              ] as const
-            ).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                data-testid={`view-mode-${m.id}`}
-                aria-pressed={viewMode === m.id}
-                onClick={() => setViewMode(m.id)}
-                className={`rounded-md px-2 py-1 ${
-                  viewMode === m.id
-                    ? 'bg-white text-[#1d4ed8]'
-                    : 'text-white/85 hover:bg-white/10'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
           </div>
 
           {/* Right: History, Export, Present, Touch, Grid, Theme */}
@@ -2278,7 +2293,7 @@ export function EditorWorkspace() {
             </span>
             <span data-testid="element-count">{pageElements.length} strokes</span>
             <span className="rounded bg-[var(--bg-surface-elevated)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
-              v0.6.0
+              v0.6.1
             </span>
             {pages.length > 1 && (
               <div className="flex items-center gap-1">

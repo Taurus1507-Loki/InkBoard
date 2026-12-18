@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
-import { Download, Moon, PenTool, Smartphone, Sun, WifiOff, X } from 'lucide-react';
+import { Box, Download, Moon, PenTool, Smartphone, Sun, WifiOff, X } from 'lucide-react';
 import { Dashboard } from '@/features/notebooks/Dashboard';
 import { EditorWorkspace } from '@/features/canvas/EditorWorkspace';
 import { useThemeStore } from './themeStore';
@@ -104,10 +104,11 @@ function TopShellBar() {
       <div className="flex min-w-0 items-center gap-2 sm:gap-4">
         <Link
           to="/"
-          className="flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 text-sm font-semibold tracking-tight text-white hover:bg-white/10"
+          className="flex shrink-0 items-center gap-1.5 rounded-md px-1 py-1 text-sm font-semibold tracking-tight text-white hover:bg-white/10 sm:gap-2 sm:px-1.5"
         >
           <PenTool className="h-4 w-4 text-[var(--ink-amber)]" aria-hidden="true" />
-          <span className="truncate">{brandName}</span>
+          <span className="hidden truncate sm:inline">{brandName}</span>
+          <span className="truncate sm:hidden">InkBoard</span>
         </Link>
         <nav aria-label="Primary navigation" className="flex items-center gap-1 text-xs">
           <Link
@@ -122,16 +123,27 @@ function TopShellBar() {
           >
             Open Canvas
           </Link>
+          <Link
+            to="/editor/scratchpad?view=stage3d"
+            data-testid="top-nav-3d-stage"
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-400/20 px-2 py-1.5 font-semibold text-amber-200 ring-1 ring-amber-300/40 hover:bg-amber-400/30 hover:text-white sm:px-2.5"
+          >
+            <Box className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            <span>3D Stage</span>
+          </Link>
         </nav>
       </div>
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <span
           data-testid="network-status"
-          className="hidden items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white/95 md:inline-flex"
+          className="inline-flex items-center gap-1 rounded-full bg-white/15 px-1.5 py-0.5 text-[10px] font-medium text-white/95 sm:px-2.5 sm:text-[11px]"
         >
           {!isOnline && <WifiOff className="h-3 w-3 text-amber-300" aria-hidden="true" />}
-          {isOnline ? 'v0.6.0 · Offline Ready' : 'v0.6.0 · Offline Mode'}
+          <span className="md:hidden">v0.6.1</span>
+          <span className="hidden md:inline">
+            {isOnline ? 'v0.6.1 · Offline Ready' : 'v0.6.1 · Offline Mode'}
+          </span>
         </span>
         {!isStandalone && (
           <button

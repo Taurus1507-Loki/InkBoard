@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Archive,
   BookOpen,
+  Box,
   ChevronRight,
   Clock,
   Copy,
@@ -540,6 +541,27 @@ export function Dashboard() {
             >
               <FileUp className="h-3.5 w-3.5 text-[var(--ink-amber)]" />
               Import PDF
+            </button>
+
+            <button
+              type="button"
+              data-testid="dashboard-open-3d-btn"
+              onClick={async () => {
+                const { file } = await createFile({
+                  workspaceId: activeWorkspaceId,
+                  folderId: activeFolderId,
+                  title: '3D Film Storyboard',
+                  mode: 'notebook',
+                  template: 'dark',
+                  sizePreset: 'A4',
+                  orientation: 'landscape',
+                });
+                navigate(`/editor/${file.id}?view=stage3d`);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/60 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-amber-500/25"
+            >
+              <Box className="h-3.5 w-3.5 text-[var(--ink-amber)]" />
+              3D Stage
             </button>
 
             <button
